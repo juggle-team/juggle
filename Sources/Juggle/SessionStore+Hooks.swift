@@ -251,9 +251,11 @@ extension SessionStore {
                   let stamp = item.updatedAt,
                   let date = withFraction.date(from: stamp) ?? plain.date(from: stamp) else { return nil }
             let status: SessionStatus
+            // claude.ai's "blocked" also covers a turn that ended with a question in its text, which blocks
+            // nothing. Only a real ask (a button to press, a choice to make) is "Needs you", and only a window
+            // or tab showing the session can see one: from this list, "blocked" is a finished turn.
             switch item.status {
             case "working": status = .thinking
-            case "blocked": status = .waiting
             default: status = .done
             }
             // A session opened in the Claude desktop app is listed from there already: one row for it.
@@ -290,7 +292,8 @@ extension SessionStore {
                     dataDir: cloudCopy
                 )
             }
-            states["web-\(item.id)"] = (status, item.status == "failed", date)
+            // (Its tab says itself when it asks something; the list's finished turn would undo that.)
+            if item.status != "blocked" { states["web-\(item.id)"] = (status, item.status == "failed", date) }
             webCodeHeard["web-\(item.id)"] = Date()
             return ScannedSession(
                 id: "web-\(item.id)",

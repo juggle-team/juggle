@@ -334,10 +334,16 @@ extension SessionStore {
                 s.since = max(s.since, date)
                 s.lastUpdate = max(s.lastUpdate, date)
             }
+            // An ask with no activity since the user looked at it, or since it was announced, is the same
+            // ask (a window and claude.ai can disagree on it for a while): it is not news again.
+            let oldAsk = status == .waiting && before != .waiting
+                && Self.isOldAsk(activity: date, lookedAt: lookedAt[s.id], announced: askAnnounced[s.id])
             // Only news is announced: what Juggle hears first is how things stand, not something that happened.
-            if Self.markStopped(&s, before: before), heardFrom.contains(s.id) { notices.append(s) }
+            if Self.markStopped(&s, before: before), heardFrom.contains(s.id), !oldAsk { notices.append(s) }
+            if oldAsk, let looked = lookedAt[s.id], date <= looked { s.unseen = false }
+            if s.status == .waiting, before != .waiting { askAnnounced[s.id] = max(askAnnounced[s.id] ?? date, date) }
             heardFrom.insert(s.id)
-            if p.seen.map({ "web-\($0)" }) == s.id { s.unseen = false }
+            if p.seen.map({ "web-\($0)" }) == s.id { s.unseen = false; lookedAt[s.id] = now }
             list[i] = s
         }
         let result = sorted(list)
@@ -382,7 +388,7 @@ extension SessionStore {
         s.lastUpdate = now
         if s.title.isEmpty { s.title = s.project.isEmpty ? "Claude session" : s.project }
         let stopped = Self.markStopped(&s, before: index == nil ? nil : before)
-        if seen { s.unseen = false }
+        if seen { s.unseen = false; lookedAt[id] = now }
 
         if let index { list[index] = s } else { list.append(s) }
         sessions = sorted(list)
@@ -448,6 +454,14 @@ extension SessionStore {
             return true
         }
         if s.status == .thinking { s.unseen = false }
+        return false
+    }
+
+    /// True when an ask is one the user has already been shown: nothing happened in the session since they
+    /// looked at it, or since Juggle announced it.
+    static func isOldAsk(activity: Date, lookedAt: Date?, announced: Date?) -> Bool {
+        if let lookedAt, activity <= lookedAt { return true }
+        if let announced, activity <= announced { return true }
         return false
     }
 }

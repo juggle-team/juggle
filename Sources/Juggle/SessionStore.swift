@@ -68,6 +68,10 @@ final class SessionStore: ObservableObject {
     /// repeat where a session stands; a hook event says something happened. So their first report is only
     /// catching up (the session may have finished hours ago) and is not announced; a later change is.
     var heardFrom: Set<String> = []
+    /// When the user last looked at each session, by row id (in this run of Juggle).
+    var lookedAt: [String: Date] = [:]
+    /// The activity date of the last ask announced for each session, by row id.
+    var askAnnounced: [String: Date] = [:]
     /// When the Chrome extension last listed each Claude Code session on the web. Their state comes from
     /// that list, not from the session's own activity, so a session can be quiet for hours and still be current.
     var webCodeHeard: [String: Date] = [:]
@@ -681,7 +685,7 @@ final class SessionStore: ObservableObject {
                     s.lastUpdate = Date()
                 }
                 let stopped = Self.markStopped(&s, before: before)
-                if seen { s.unseen = false }
+                if seen { s.unseen = false; lookedAt[s.id] = Date() }
                 list[i] = s
                 Self.dropWindowTwins(&list)
                 let result = sorted(list)

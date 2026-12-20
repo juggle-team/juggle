@@ -79,7 +79,7 @@ Pick one under **Show As** in the menu bar icon's menu.
 
 <img src="docs/images/notice.jpg" alt="Beside the closed strip, a notice reads: Migrate billing to Stripe webhooks, and under it: Allow Bash: npm test?">
 
-When a session finishes, hits an error or needs you while the list is closed, a short notice says so, with what it asks. Click it to go there.
+When a session finishes, hits an error or needs you while the list is closed, a short notice says so, with what it asks. Click it to go there. A question you have already looked at, or one that was already announced, is not announced again until the session does something new.
 
 ### Every session's state at a glance
 

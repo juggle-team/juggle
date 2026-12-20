@@ -194,7 +194,12 @@ final class SessionStore: ObservableObject {
             // A running-session file changed: a process started or ended, or one went busy or idle (which
             // only matters if a session came or went). A desktop record changed: read it.
             let sessionFiles = paths.allSatisfy { $0.contains("/sessions/") }
-            if self.watchExits() || !sessionFiles { self.history.rescanSoon(after: 0.3) }
+            if self.watchExits() || !sessionFiles {
+                self.history.rescanSoon(after: 0.3)
+            } else if self.sessions.contains(where: { $0.hooked && $0.status == .thinking }) {
+                // One went busy or idle while a row shows working: look again once a silent stop would count.
+                self.history.rescanSoon(after: Self.silentStopGrace + 1)
+            }
         }
         watchProfileFolders(lookAgain: false) // (before the first look, so nothing written meanwhile goes unseen)
         history.start()
@@ -336,6 +341,17 @@ final class SessionStore: ObservableObject {
                     s.status = .thinking
                     s.lastUpdate = now
                 }
+                if Self.endedSilently(s, idleSince: f.idleSince, now: now), let idle = f.idleSince {
+                    // Claude Code stopped working and its hooks never said so (no Stop, no Interrupt): the turn
+                    // ended without an answer. Say so, rather than show it working when it is not.
+                    s.status = .done
+                    s.failed = true
+                    s.failNote = Session.interruptedLabel
+                    s.since = idle
+                    s.lastUpdate = now
+                    s.live = nil
+                    s.unseen = true
+                }
                 list[i] = s
             } else {
                 // Only what is open is listed: a running process, a window or a tab showing it.
@@ -384,6 +400,18 @@ final class SessionStore: ObservableObject {
         }
         let result = sorted(list)
         if result != sessions { sessions = result }
+    }
+
+    /// How long Claude Code must have been idle, with no word from the session's hooks, before a row that shows
+    /// working is taken to have stopped. (A normal Stop arrives well within it.)
+    static let silentStopGrace: TimeInterval = 10
+
+    /// A row its hooks show as working, whose Claude Code went idle after the last thing they said and has
+    /// stayed idle for `silentStopGrace`: the turn ended and no hook told (an interruption the app made, a
+    /// crash, a lost connection).
+    static func endedSilently(_ s: Session, idleSince: Date?, now: Date) -> Bool {
+        guard s.hooked, s.status == .thinking, let idle = idleSince else { return false }
+        return idle > s.lastUpdate && now.timeIntervalSince(idle) >= silentStopGrace
     }
 
     // MARK: - Actions

@@ -244,7 +244,7 @@ struct SessionText: View {
         let rest = Text(parts.joined(separator: " · ")).foregroundColor(grey)
         let word: Text? = {
             // (A pop-up brings its own word: what just happened.)
-            let finished = session.failed ? Session.failedLabel : nil
+            let finished = session.failed ? session.failedWord : nil
             guard let label = extra ?? (session.status == .done ? finished : session.status.label) else { return nil }
             switch session.status {
             case .thinking: return Text(label).foregroundColor(Ink.working.colour).fontWeight(.medium)

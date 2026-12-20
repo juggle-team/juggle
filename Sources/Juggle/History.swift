@@ -16,6 +16,8 @@ struct ScannedSession {
     var dataDir: String = ""
     /// Claude Code says this session is working right now.
     var busy = false
+    /// Claude Code says this session is running and idle (not working), since this moment.
+    var idleSince: Date?
 }
 
 /// Which account each place belongs to, by the name shown in the list (the account's email address).
@@ -124,6 +126,7 @@ final class HistoryScanner {
         var hidden = Set<String>() // archived in the desktop app
         var livePaths = Set<String>()
         var busy = Set<String>()
+        var idle: [String: Date] = [:]
         var running = Set<String>()
 
         // Claude Code: one transcript per session.
@@ -139,6 +142,9 @@ final class HistoryScanner {
                       Profiles.runsSession(record) else { continue }
                 running.insert(id)
                 if record["status"] as? String == "busy" { busy.insert(id) }
+                if record["status"] as? String == "idle", let ms = record["statusUpdatedAt"] as? Double {
+                    idle[id] = Date(timeIntervalSince1970: ms / 1000)
+                }
             }
             let projects = URL(fileURLWithPath: dir).appendingPathComponent("projects")
             for project in Self.children(of: projects) where project.hasDirectoryPath {
@@ -263,6 +269,7 @@ final class HistoryScanner {
             if hidden.contains(raw.session.id) { return nil }
             var s = raw.session
             s.busy = busy.contains(s.id)
+            s.idleSince = idle[s.id]
             s.account = (s.dataDir.isEmpty ? perFolder[s.configDir] : nil)
                 ?? name(raw.accountID, raw.orgID)
                 ?? (s.dataDir.isEmpty ? nil : book.byDataDir[s.dataDir])

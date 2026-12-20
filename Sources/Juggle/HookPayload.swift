@@ -50,6 +50,6 @@ struct ExternalItem: Decodable {
     let id: String
     let title: String?
     let updatedAt: String?
-    /// Claude Code on the web only: "working", "blocked" (it waits for you), "completed" or "failed".
+    /// Claude Code on the web only: "working", "blocked" (its turn is over and it waits for you, with or without a real ask), "completed" or "failed".
     var status: String?
 }

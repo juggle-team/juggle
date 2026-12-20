@@ -251,9 +251,11 @@ extension SessionStore {
                   let stamp = item.updatedAt,
                   let date = withFraction.date(from: stamp) ?? plain.date(from: stamp) else { return nil }
             let status: SessionStatus
+            // claude.ai's "blocked" also covers a turn that ended with a question in its text, which blocks
+            // nothing. Only a real ask (a button to press, a choice to make) is "Needs you", and only a window
+            // or tab showing the session can see one: from this list, "blocked" is a finished turn.
             switch item.status {
             case "working": status = .thinking
-            case "blocked": status = .waiting
             default: status = .done
             }
             // A session opened in the Claude desktop app is listed from there already: one row for it.
@@ -290,7 +292,8 @@ extension SessionStore {
                     dataDir: cloudCopy
                 )
             }
-            states["web-\(item.id)"] = (status, item.status == "failed", date)
+            // (Its tab says itself when it asks something; the list's finished turn would undo that.)
+            if item.status != "blocked" { states["web-\(item.id)"] = (status, item.status == "failed", date) }
             webCodeHeard["web-\(item.id)"] = Date()
             return ScannedSession(
                 id: "web-\(item.id)",
@@ -334,10 +337,16 @@ extension SessionStore {
                 s.since = max(s.since, date)
                 s.lastUpdate = max(s.lastUpdate, date)
             }
+            // An ask with no activity since the user looked at it, or since it was announced, is the same
+            // ask (a window and claude.ai can disagree on it for a while): it is not news again.
+            let oldAsk = status == .waiting && before != .waiting
+                && Self.isOldAsk(activity: date, lookedAt: lookedAt[s.id], announced: askAnnounced[s.id])
             // Only news is announced: what Juggle hears first is how things stand, not something that happened.
-            if Self.markStopped(&s, before: before), heardFrom.contains(s.id) { notices.append(s) }
+            if Self.markStopped(&s, before: before), heardFrom.contains(s.id), !oldAsk { notices.append(s) }
+            if oldAsk, let looked = lookedAt[s.id], date <= looked { s.unseen = false }
+            if s.status == .waiting, before != .waiting { askAnnounced[s.id] = max(askAnnounced[s.id] ?? date, date) }
             heardFrom.insert(s.id)
-            if p.seen.map({ "web-\($0)" }) == s.id { s.unseen = false }
+            if p.seen.map({ "web-\($0)" }) == s.id { s.unseen = false; lookedAt[s.id] = now }
             list[i] = s
         }
         let result = sorted(list)
@@ -382,7 +391,7 @@ extension SessionStore {
         s.lastUpdate = now
         if s.title.isEmpty { s.title = s.project.isEmpty ? "Claude session" : s.project }
         let stopped = Self.markStopped(&s, before: index == nil ? nil : before)
-        if seen { s.unseen = false }
+        if seen { s.unseen = false; lookedAt[id] = now }
 
         if let index { list[index] = s } else { list.append(s) }
         sessions = sorted(list)
@@ -448,6 +457,14 @@ extension SessionStore {
             return true
         }
         if s.status == .thinking { s.unseen = false }
+        return false
+    }
+
+    /// True when an ask is one the user has already been shown: nothing happened in the session since they
+    /// looked at it, or since Juggle announced it.
+    static func isOldAsk(activity: Date, lookedAt: Date?, announced: Date?) -> Bool {
+        if let lookedAt, activity <= lookedAt { return true }
+        if let announced, activity <= announced { return true }
         return false
     }
 }

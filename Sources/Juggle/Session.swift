@@ -74,6 +74,8 @@ struct Session: Identifiable, Equatable, Codable {
 
     /// Set when its last turn ended on an error. (Optional, for lists saved before this existed.)
     var failedFlag: Bool?
+    /// What went wrong, when it is not an error Claude Code reported ("Interrupted"). Cleared with `failed`.
+    var failNote: String?
     /// What it asks you or is doing right now ("Allow Bash: npm test?", "Editing RateLimiter.swift"), when
     /// its hooks said so. In memory only: never saved, searched or logged (see `LiveText`).
     @MemoryOnly var live: LiveText?
@@ -92,8 +94,14 @@ struct Session: Identifiable, Equatable, Codable {
     /// The session stopped on an error (and has not run since): finished, but not well.
     var failed: Bool {
         get { failedFlag ?? false }
-        set { failedFlag = newValue ? true : nil }
+        set {
+            failedFlag = newValue ? true : nil
+            if !newValue { failNote = nil }
+        }
     }
+
+    /// The word for a session that ended badly: why, when known, else "Hit an error".
+    var failedWord: String { failNote ?? Session.failedLabel }
 
     /// Pinned sessions are listed first, above any group. A pinned session that closes leaves like any other;
     /// its pin waits (up to 30 days) and comes back with it when it opens again.
@@ -110,9 +118,11 @@ struct Session: Identifiable, Equatable, Codable {
     var project: String { (cwd as NSString).lastPathComponent }
 
     static let failedLabel = "Hit an error"
+    /// Claude Code went idle while its hooks never said the turn ended: it stopped without an answer.
+    static let interruptedLabel = "Interrupted"
 
     /// Its state in words ("Thinking", "Needs you", "Done"; "Stopped on an error").
-    var statusLabel: String { failed && status == .done ? Session.failedLabel : status.label }
+    var statusLabel: String { failed && status == .done ? failedWord : status.label }
 
     /// The title as it is shown: without the backticks Claude puts round names in it.
     var shownTitle: String { title.replacingOccurrences(of: "`", with: "") }

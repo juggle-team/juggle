@@ -26,13 +26,13 @@ final class SessionStore: ObservableObject {
             if !liveOnly { scheduleSave() }
         }
     }
-    /// Whether a session joins the list only once it works or needs you. On unless the user turns it off
-    /// ("Add Sessions When Opened"): then a chat or tab you merely open is listed too, as before.
-    @Published var onlyWorking: Bool = Config.isolated ? !Config.addOpenedWhenIsolated
-        : !UserDefaults.standard.bool(forKey: "addOpenedSessions") {
+    /// "Only Sessions at Work": a session joins the list only once it works or needs you, not when a chat or
+    /// tab is merely opened. Off unless the user turns it on; turning it on leaves the rows already listed.
+    @Published var onlyWorking: Bool = Config.isolated ? Config.onlyWorkingWhenIsolated
+        : UserDefaults.standard.bool(forKey: "onlyWorkingSessions") {
         didSet {
             guard onlyWorking != oldValue, !Config.isolated else { return }
-            UserDefaults.standard.set(!onlyWorking, forKey: "addOpenedSessions")
+            UserDefaults.standard.set(onlyWorking, forKey: "onlyWorkingSessions")
         }
     }
     /// Rows that were listed when Juggle last quit: they come back as they were when their tab or window

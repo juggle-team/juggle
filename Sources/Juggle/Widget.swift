@@ -119,9 +119,7 @@ struct WidgetMenu: View {
         }
         Divider()
         Section("Sessions") {
-            Toggle(isOn: Binding(get: { !store.onlyWorking }, set: { store.onlyWorking = !$0 })) {
-                Label("Add Sessions When Opened", systemImage: "plus.rectangle.on.rectangle")
-            }
+            Toggle(isOn: $store.onlyWorking) { Label("Only Sessions at Work", systemImage: "bolt.circle") }
             Button { store.clearDone() } label: { Label("Clear Finished Sessions", systemImage: "checkmark.circle") }
             Button { RemoveAllSessions.confirm(store) } label: { Label("Remove All Sessions…", systemImage: "trash") }
                 .disabled(store.sessions.isEmpty)

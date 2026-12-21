@@ -40,7 +40,7 @@ def free_port():
 
 
 class Juggle:
-    def __init__(self, add_opened=False):
+    def __init__(self, only_working=False):
         self.home = tempfile.mkdtemp(prefix="juggle-e2e-")
         self.claude = os.path.join(self.home, ".claude")
         for sub in ("projects", "sessions"):
@@ -50,7 +50,7 @@ class Juggle:
         self.log = os.path.join(self.home, "juggle.log")
         self.port = free_port()
         env = dict(os.environ, JUGGLE_HOME=self.home, JUGGLE_PORT=str(self.port),
-                   JUGGLE_ADD_OPENED="1" if add_opened else "0")
+                   JUGGLE_ONLY_WORKING="1" if only_working else "0")
         with open(self.log, "w") as log:
             self.app = subprocess.Popen([BINARY], env=env, stdout=log, stderr=log)
         deadline = time.time() + 20
@@ -131,9 +131,9 @@ class Juggle:
         return child, transcript
 
 
-def add_opened(test):
-    """A test of "Add Sessions When Opened" turned on: what is only open is listed too."""
-    test.add_opened = True
+def only_working(test):
+    """A test of "Only Sessions at Work" turned on: a session is listed only once it works."""
+    test.only_working = True
     return test
 
 
@@ -141,7 +141,6 @@ def hook(event, session_id, transcript, **extra):
     return dict(hook_event_name=event, session_id=session_id, cwd="/tmp/juggle-e2e", transcript_path=transcript, **extra)
 
 
-@add_opened
 def test_cli_session_follows_its_hooks_and_leaves_when_its_process_ends(j):
     sid = "e2e00000-0000-4000-8000-000000000001"
     child, transcript = j.running_claude(sid, first_message="Make the e2e test pass")
@@ -158,7 +157,6 @@ def test_cli_session_follows_its_hooks_and_leaves_when_its_process_ends(j):
     j.wait_for("it leaves when its process ends", lambda r: sid not in r)
 
 
-@add_opened
 def test_cli_session_without_hooks_is_found_on_disk(j):
     sid = "e2e00000-0000-4000-8000-000000000002"
     child, _ = j.running_claude(sid)
@@ -167,7 +165,6 @@ def test_cli_session_without_hooks_is_found_on_disk(j):
     j.wait_for("and leaves when its process ends", lambda r: sid not in r)
 
 
-@add_opened
 def test_session_end_closes_it(j):
     sid = "e2e00000-0000-4000-8000-000000000003"
     _, transcript = j.running_claude(sid)
@@ -177,7 +174,6 @@ def test_session_end_closes_it(j):
     j.wait_for("SessionEnd takes it out", lambda r: sid not in r)
 
 
-@add_opened
 def test_chat_tabs_follow_the_extension(j):
     open_chat = {"hook_event_name": "ExternalOpen", "chats": ["e2e-chat-1"], "code": [], "extension_version": "e2e"}
     assert j.post(open_chat) == 200
@@ -186,7 +182,6 @@ def test_chat_tabs_follow_the_extension(j):
     j.wait_for("it leaves when its tab closes", lambda r: not any("e2e-chat-1" in k for k in r))
 
 
-@add_opened
 def test_a_chat_closed_and_opened_again_is_listed_again(j):
     def tabs(*chats):
         return {"hook_event_name": "ExternalOpen", "chats": list(chats), "code": [], "extension_version": "e2e"}
@@ -198,7 +193,6 @@ def test_a_chat_closed_and_opened_again_is_listed_again(j):
     j.wait_for("back when a tab shows it again", lambda r: "web-e2e-chat-2" in r)
 
 
-@add_opened
 def test_two_chrome_profiles_keep_their_own_tabs(j):
     def tabs(instance, at, *chats):
         return {"hook_event_name": "ExternalOpen", "chats": list(chats), "code": [], "extension_version": "e2e",
@@ -272,6 +266,7 @@ def test_requests_from_elsewhere_are_refused(j):
     assert sid not in j.rows(), "a request without Juggle's header changed the list"
 
 
+@only_working
 def test_a_session_only_opened_is_not_listed_until_it_works(j):
     sid = "e2e00000-0000-4000-8000-000000000006"
     child, transcript = j.running_claude(sid, first_message="Only opened")
@@ -286,6 +281,7 @@ def test_a_session_only_opened_is_not_listed_until_it_works(j):
     j.wait_for("it leaves when its process ends", lambda r: sid not in r)
 
 
+@only_working
 def test_a_chat_tab_is_listed_only_once_it_works_and_not_again_when_reopened(j):
     def tabs(*chats):
         return {"hook_event_name": "ExternalOpen", "chats": list(chats), "code": [], "extension_version": "e2e"}
@@ -315,7 +311,7 @@ def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0
     for test in tests:
-        j = Juggle(add_opened=getattr(test, "add_opened", False))
+        j = Juggle(only_working=getattr(test, "only_working", False))
         started = time.time()
         try:
             test(j)

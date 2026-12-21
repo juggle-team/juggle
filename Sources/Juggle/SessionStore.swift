@@ -13,11 +13,46 @@ final class SessionStore: ObservableObject {
     /// can no longer be private to this file.
     @Published var sessions: [Session] = [] {
         didSet {
+            if onlyWorking, let admitted = Self.admitted(sessions, before: oldValue, restorable: restorable) {
+                sessions = admitted // (a property's own didSet doesn't run again for this)
+            }
+            if !restorable.isEmpty {
+                // A kept row that left again (its tab closed) is not kept any more.
+                let now = Set(sessions.map(\.id))
+                restorable.subtract(oldValue.map(\.id).filter { !now.contains($0) })
+            }
             onChange?()
             // (A live line alone is never saved: see `setLive`.)
             if !liveOnly { scheduleSave() }
         }
     }
+    /// Whether a session joins the list only once it works or needs you. On unless the user turns it off
+    /// ("Add Sessions When Opened"): then a chat or tab you merely open is listed too, as before.
+    @Published var onlyWorking: Bool = Config.isolated ? !Config.addOpenedWhenIsolated
+        : !UserDefaults.standard.bool(forKey: "addOpenedSessions") {
+        didSet {
+            guard onlyWorking != oldValue, !Config.isolated else { return }
+            UserDefaults.standard.set(!onlyWorking, forKey: "addOpenedSessions")
+        }
+    }
+    /// Rows that were listed when Juggle last quit: they come back as they were when their tab or window
+    /// says so again, working or not, for a short while after launch (see `load`).
+    var restorable = Set<String>()
+
+    /// With `onlyWorking`, the list with the rows taken out that are new and quiet: a session that was only
+    /// opened. A row already listed stays as it is (finished, it stays until it is removed or closed), and
+    /// so do pinned rows, rows kept from the last launch, and a desktop window's row taking its session's
+    /// id. Nil when nothing is taken out.
+    static func admitted(_ list: [Session], before: [Session], restorable: Set<String>) -> [Session]? {
+        let listed = Set(before.map(\.id))
+        func keeps(_ s: Session) -> Bool {
+            listed.contains(s.id) || s.status != .done || s.pinned || restorable.contains(s.id)
+                || (!s.desktopKey.isEmpty && (listed.contains(s.desktopKey) || restorable.contains(s.desktopKey)))
+        }
+        guard !list.allSatisfy(keeps) else { return nil }
+        return list.filter(keeps)
+    }
+
     /// The change under way touches only live lines (see `SessionStore+Live.swift`).
     var liveOnly = false
     /// What sessions ask and do right now, as their hooks and Codex's say (see `LiveBook`).
@@ -440,6 +475,7 @@ final class SessionStore: ObservableObject {
         let now = Date()
         for s in sessions where shouldRemove(s) {
             dismissed[s.id] = now
+            restorable.remove(s.id)
             // (A Codex approval you remove is let go: one whose Codex was killed would otherwise come back as
             // "Needs you" until the watcher gives the turn up, an hour later. It comes back as Working.)
             liveBook.codexRequests[s.id] = nil

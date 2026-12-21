@@ -79,6 +79,10 @@ enum Config {
     /// Juggle: it registers no shortcuts, opens no window by itself and saves nothing to the user's settings.
     static let isolated = !(env["JUGGLE_HOME"] ?? "").isEmpty
 
+    /// "Add Sessions When Opened" as an isolated run starts with it (`JUGGLE_ADD_OPENED=1`: on), in place of
+    /// the user's setting.
+    static let addOpenedWhenIsolated = env["JUGGLE_ADD_OPENED"] == "1"
+
     /// Where Juggle keeps its files.
     static var dataFolder: URL {
         URL(fileURLWithPath: home).appendingPathComponent("Library/Application Support/Juggle")

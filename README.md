@@ -33,7 +33,7 @@ You start Claude Code in a terminal, hand Codex another task, leave a claude.ai 
 
 - **One list for Claude, ChatGPT and Codex.** Claude Code in terminals and editors (iTerm, Terminal, Warp, Ghostty, Cursor, VS Code), every copy of the Claude desktop app, claude.ai in Chrome, the ChatGPT desktop app, and Codex, from the app or the `codex` command. Each session says where it lives and under which account, so work and personal sit side by side without mixing.
 - **It tells you when one needs you, and what it is asking.** A violet question mark the moment Claude or Codex asks for approval or a choice, with the ask itself on the row (`Allow Bash: npm test?`), and a short notice beside the strip if the list is closed. A working Claude Code or Codex session says what it is doing (`Editing RateLimiter.swift`, `Running cargo test`). ChatGPT chats show when they are working and when they are done.
-- **Only what is open.** A Claude Code session is listed while it runs, a claude.ai chat while a tab shows it, and the Claude or ChatGPT app's chats of the last day while that app runs and still has them. Close, archive or delete it and it goes.
+- **Only what is at work.** A session joins the list once it works or needs you: a chat or tab you merely open is not added. Finished, it stays until you remove it with its × or close it (its tab, its terminal, its app), and it comes back only when it works again. Close, archive or delete it and it goes. Turn on **Add Sessions When Opened** to list everything open instead: a Claude Code session while it runs, a claude.ai chat while a tab shows it, and the Claude or ChatGPT app's chats of the last day while that app runs and still has them.
 - **One click goes back.** To its tab in iTerm or Terminal, its editor, its Claude app window (in the copy signed in to the right account), its claude.ai tab, or the chat or Codex session in the ChatGPT app. A terminal session you closed is continued with `claude --resume`.
 - **Two ways to keep it, both out of the way.** A strip one icon wide at either edge of the screen, where hovering slides the list out with every icon kept in its row. Or a round widget you drag anywhere, juggling one ball for each session at work, with a count of what changed since you looked; hover it and the list opens beside it.
 - **Nothing leaves your Mac.** No account, no server, no analytics: the app makes no connections of its own and listens only on `127.0.0.1`. [What it reads](#privacy).
@@ -95,6 +95,7 @@ When a session finishes, hits an error or needs you while the list is closed, a 
 - Group sessions by account, and fold the groups you don't need.
 - Pin a session to the top, or search: Return goes to the first match.
 - Keep the list open instead of opening it on hover.
+- List every session you open, not only those at work (**Add Sessions When Opened**).
 
 All of it is in the [guide](docs/GUIDE.md).
 

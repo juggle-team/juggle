@@ -55,6 +55,8 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
 
         header(menu, "Sessions")
+        add(to: menu, "Add Sessions When Opened", #selector(toggleAddOpened), symbol: "plus.rectangle.on.rectangle")
+            .state = store.onlyWorking ? .off : .on
         add(to: menu, "Clear Finished Sessions", #selector(clearFinished), symbol: "checkmark.circle")
         add(to: menu, "Remove All Sessions…", store.sessions.isEmpty ? nil : #selector(clearAll), symbol: "trash")
         add(to: menu, "Watch Claude Desktop Chats (Beta)", #selector(toggleDesktop), symbol: "macwindow")
@@ -111,6 +113,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     @objc private func listOnHover() { panel.keepListOpen = false }
     @objc private func listAlwaysOpen() { panel.keepListOpen = true }
     @objc private func toggleGroups() { store.grouped.toggle() }
+    @objc private func toggleAddOpened() { store.onlyWorking.toggle() }
     @objc private func clearFinished() { store.clearDone() }
     @objc private func clearAll() { RemoveAllSessions.confirm(store) }
     @objc private func toggleDesktop() { store.watchDesktop.toggle() }

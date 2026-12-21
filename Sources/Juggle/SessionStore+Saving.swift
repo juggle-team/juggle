@@ -76,8 +76,15 @@ extension SessionStore {
             list[i].status = .done
             list[i].since = list[i].lastUpdate
         }
+        // The rows listed at quitting come back when their tab or window reports, finished or not, if it does
+        // soon: one that doesn't was closed while Juggle was away.
+        restorable = Set(all.map(\.id)).subtracting(dismissed.keys)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.restoreGrace) { [weak self] in self?.restorable = [] }
         sessions = sorted(list)
     }
+
+    /// How long after launch the rows listed at quitting can come back from a tab or window's report.
+    static let restoreGrace: TimeInterval = 120
 
     func scheduleSave() {
         guard saveWork == nil else { return }

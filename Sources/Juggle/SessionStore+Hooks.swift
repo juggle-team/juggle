@@ -234,6 +234,7 @@ extension SessionStore {
         withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let plain = ISO8601DateFormatter()
         var states: [String: (SessionStatus, Bool, Date)] = [:]
+        var blocked: Set<String> = [] // the rows whose session the list says is "blocked"
         var shownElsewhere: Set<String> = []
         // The running copy of the desktop app signed in to this account: its cloud Code sessions are that
         // copy's sessions, listed while it runs, as its sessions on disk are.
@@ -253,7 +254,7 @@ extension SessionStore {
             let status: SessionStatus
             // claude.ai's "blocked" also covers a turn that ended with a question in its text, which blocks
             // nothing. Only a real ask (a button to press, a choice to make) is "Needs you", and only a window
-            // or tab showing the session can see one: from this list, "blocked" is a finished turn.
+            // or tab showing the session can see one: from this list, "blocked" is a finished turn (see `listedStatus`).
             switch item.status {
             case "working": status = .thinking
             default: status = .done
@@ -271,6 +272,7 @@ extension SessionStore {
                         finishedOutOfCopy.append(here.id)
                     } else {
                         states[here.id] = (status, item.status == "failed", date)
+                        if item.status == "blocked" { blocked.insert(here.id) }
                     }
                 }
                 return nil
@@ -281,6 +283,7 @@ extension SessionStore {
                 guard let cloudCopy, now.timeIntervalSince(date) < Self.window else { return nil }
                 let id = "desktop-code-\(item.id)"
                 states[id] = (status, item.status == "failed", date)
+                if item.status == "blocked" { blocked.insert(id) }
                 return ScannedSession(
                     id: id,
                     title: title.isEmpty ? "New session" : title,
@@ -329,7 +332,8 @@ extension SessionStore {
         var notices: [Session] = []
         for i in list.indices {
             var s = list[i]
-            guard let (status, failed, date) = states[s.id] else { continue }
+            guard let (listed, failed, date) = states[s.id] else { continue }
+            let status = Self.listedStatus(listed, blocked: blocked.contains(s.id), row: s.status)
             let before = s.status
             if s.status != status || s.failed != failed {
                 s.status = status
@@ -337,16 +341,10 @@ extension SessionStore {
                 s.since = max(s.since, date)
                 s.lastUpdate = max(s.lastUpdate, date)
             }
-            // An ask with no activity since the user looked at it, or since it was announced, is the same
-            // ask (a window and claude.ai can disagree on it for a while): it is not news again.
-            let oldAsk = status == .waiting && before != .waiting
-                && Self.isOldAsk(activity: date, lookedAt: lookedAt[s.id], announced: askAnnounced[s.id])
             // Only news is announced: what Juggle hears first is how things stand, not something that happened.
-            if Self.markStopped(&s, before: before), heardFrom.contains(s.id), !oldAsk { notices.append(s) }
-            if oldAsk, let looked = lookedAt[s.id], date <= looked { s.unseen = false }
-            if s.status == .waiting, before != .waiting { askAnnounced[s.id] = max(askAnnounced[s.id] ?? date, date) }
+            if Self.markStopped(&s, before: before), heardFrom.contains(s.id) { notices.append(s) }
             heardFrom.insert(s.id)
-            if p.seen.map({ "web-\($0)" }) == s.id { s.unseen = false; lookedAt[s.id] = now }
+            if p.seen.map({ "web-\($0)" }) == s.id { s.unseen = false }
             list[i] = s
         }
         let result = sorted(list)
@@ -391,7 +389,7 @@ extension SessionStore {
         s.lastUpdate = now
         if s.title.isEmpty { s.title = s.project.isEmpty ? "Claude session" : s.project }
         let stopped = Self.markStopped(&s, before: index == nil ? nil : before)
-        if seen { s.unseen = false; lookedAt[id] = now }
+        if seen { s.unseen = false }
 
         if let index { list[index] = s } else { list.append(s) }
         sessions = sorted(list)
@@ -460,11 +458,10 @@ extension SessionStore {
         return false
     }
 
-    /// True when an ask is one the user has already been shown: nothing happened in the session since they
-    /// looked at it, or since Juggle announced it.
-    static func isOldAsk(activity: Date, lookedAt: Date?, announced: Date?) -> Bool {
-        if let lookedAt, activity <= lookedAt { return true }
-        if let announced, activity <= announced { return true }
-        return false
+    /// The state claude.ai's list of Code sessions gives a row. Its "blocked" says only that the turn is over and
+    /// waits for the user, with a real ask or with a question in its text. A row a window saw asking keeps its
+    /// ask: turned to done, it would be asked anew, and announced again, the next time a window shows it.
+    static func listedStatus(_ listed: SessionStatus, blocked: Bool, row: SessionStatus) -> SessionStatus {
+        blocked && row == .waiting ? .waiting : listed
     }
 }

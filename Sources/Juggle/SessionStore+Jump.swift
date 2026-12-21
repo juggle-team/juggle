@@ -7,7 +7,6 @@ extension SessionStore {
     /// Bring the session's window to the front, or open it again if it was closed.
     func jump(to s: Session) {
         // Going to a session is what "seeing" it means.
-        lookedAt[s.id] = Date()
         if let i = sessions.firstIndex(where: { $0.id == s.id }), sessions[i].unseen {
             var list = sessions
             list[i].unseen = false

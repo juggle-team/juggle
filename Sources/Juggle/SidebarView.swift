@@ -29,17 +29,21 @@ final class RowHover: ObservableObject {
 /// below is never over it, as it would be over a row that only faded where it was.
 private struct Collapse: ViewModifier {
     let shown: CGFloat
+    /// How much sooner than the height the opacity goes: `shown` to this power.
+    let fade: CGFloat
 
     func body(content: Content) -> some View {
         content
             .mask { Rectangle().scaleEffect(x: 1, y: shown, anchor: .top) }
-            .opacity(shown)
+            .opacity(pow(shown, fade))
     }
 }
 
 extension AnyTransition {
     static var collapse: AnyTransition {
-        .modifier(active: Collapse(shown: 0), identity: Collapse(shown: 1))
+        // (Going, it is out of sight well before its space has closed: what moves up never meets it.)
+        .asymmetric(insertion: .modifier(active: Collapse(shown: 0, fade: 2), identity: Collapse(shown: 1, fade: 2)),
+                    removal: .modifier(active: Collapse(shown: 0, fade: 4), identity: Collapse(shown: 1, fade: 4)))
     }
 }
 
@@ -84,38 +88,49 @@ struct SessionList: View {
                     }
                     ForEach(groups) { group in
                         let folded = store.isFolded(group.label)
-                        if !group.headed {
-                            // Pinned rows are simply first, and so is a list without groups: no header,
-                            // only a little air above.
-                            Color.clear.frame(height: Metrics.pinnedTop)
-                        } else {
-                            GroupHeader(group: group, folded: folded, bare: compact) { store.toggleFold(group.label) }
-                        }
-                        let rows = folded ? [] : group.sessions
-                        VStack(spacing: Metrics.rowSpacing) {
-                            ForEach(rows) { session in
-                                SessionRow(session: session, compact: compact, loose: !group.headed,
-                                           armed: controller.rowButtonsArmed, keyboard: keys.active,
-                                           selected: keys.active && keys.selected == session.id,
-                                           action: { go(to: session) },
-                                           onPin: { store.togglePin(session.id) },
-                                           onClose: { store.remove(session.id) })
-                                .equatable()
-                                .id(session.id) // (what the keyboard scrolls to)
-                                .transition(.collapse)
-                                .contextMenu {
-                                    Button(session.pinned ? "Unpin" : "Pin to Top") { store.togglePin(session.id) }
-                                    Button("Remove from List") { store.remove(session.id) }
-                                    Divider()
-                                    WidgetMenu(store: store, controller: controller)
+                        // A group comes and goes as one piece, its header with its rows.
+                        VStack(alignment: .leading, spacing: 0) {
+                            if !group.headed {
+                                // Pinned rows are simply first, and so is a list without groups: no header,
+                                // only a little air above.
+                                Color.clear.frame(height: Metrics.pinnedTop)
+                            } else {
+                                GroupHeader(group: group, folded: folded, bare: compact) { store.toggleFold(group.label) }
+                            }
+                            VStack(spacing: Metrics.rowSpacing) {
+                                ForEach(group.sessions) { session in
+                                    SessionRow(session: session, compact: compact, loose: !group.headed,
+                                               armed: controller.rowButtonsArmed, keyboard: keys.active,
+                                               selected: keys.active && keys.selected == session.id,
+                                               action: { go(to: session) },
+                                               onPin: { store.togglePin(session.id) },
+                                               onClose: { store.remove(session.id) })
+                                    .equatable()
+                                    .id(session.id) // (what the keyboard scrolls to)
+                                    .transition(.collapse)
+                                    .contextMenu {
+                                        Button(session.pinned ? "Unpin" : "Pin to Top") { store.togglePin(session.id) }
+                                        Button("Remove from List") { store.remove(session.id) }
+                                        Divider()
+                                        WidgetMenu(store: store, controller: controller)
+                                    }
                                 }
                             }
+                            // Folding closes the rows like a drawer: they stay, and their height goes, so what is
+                            // under them moves up with their edge and never over them.
+                            .frame(height: folded ? 0 : nil, alignment: .top)
+                            .clipped()
+                            .allowsHitTesting(!folded)
+                            .accessibilityHidden(folded)
                         }
-                        // A session that changes place (it needs you, it finished) moves there, and a
-                        // folded group's rows fade, instead of the list jumping from one order to the next.
-                        .animation(PanelController.reduceMotion ? nil : PanelController.stripMotion, value: rows.map(\.id))
+                        .transition(.collapse)
                     }
                 }
+                // One motion for the whole list, as its height has: a row or group that comes, goes or
+                // changes place, or a group that folds, moves everything under it at the same pace, so
+                // nothing jumps ahead and slides over a row still on its way.
+                .animation(PanelController.reduceMotion ? nil : PanelController.stripMotion,
+                           value: groups.map { [$0.label] + (store.isFolded($0.label) ? [] : $0.sessions.map(\.id)) })
                 .padding(.horizontal, Metrics.gutter)
             }
 

@@ -223,7 +223,8 @@ extension SessionStore {
 
     /// The Chrome extension's list of the account's Claude Code sessions on the web (claude.ai/code),
     /// each with its state. It comes every half minute, so a session's state is kept up to date from it.
-    func mergeWebCode(_ p: HookPayload) {
+    /// `rowsOnly`: only list the sessions it lets in, leaving the states of those listed as they are.
+    func mergeWebCode(_ p: HookPayload, rowsOnly: Bool = false) {
         if let v = p.extensionVersion, v != extensionVersion {
             extensionVersion = v
             NSLog("Juggle: Chrome extension %@", v)
@@ -293,7 +294,7 @@ extension SessionStore {
                     sourceOverride: "Claude app",
                     url: "claude://claude.ai/epitaxy/\(item.id)",
                     dataDir: cloudCopy,
-                    status: status // (listed as it stands at once: "At Work" lists only a session at work)
+                    status: status // (listed as it stands at once: "In Use" lists only a session at work)
                 )
             }
             // (Its tab says itself when it asks something; the list's finished turn would undo that.)
@@ -313,6 +314,7 @@ extension SessionStore {
         if !shownElsewhere.isEmpty { sessions.removeAll { shownElsewhere.contains($0.id) } }
         for id in finishedOutOfCopy { close(id, at: now) }
         merge(found)
+        if rowsOnly { return }
 
         // A cloud session claude.ai no longer lists, however old, was deleted or archived: it leaves, pin
         // and all, unless a window of the desktop app shows it this moment. (Only from a whole list: one

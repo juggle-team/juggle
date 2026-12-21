@@ -132,7 +132,7 @@ class Juggle:
 
 
 def only_working(test):
-    """A test with "At Work" chosen under "Show Sessions": a session is listed only once it works."""
+    """A test with "In Use" chosen under "Show Sessions": a session is listed only once it works."""
     test.only_working = True
     return test
 

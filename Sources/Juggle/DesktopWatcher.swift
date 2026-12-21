@@ -90,6 +90,14 @@ final class DesktopWatcher {
         (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == bundleID
     }
 
+    /// Reports every window again at a look now, changed or not: the list takes in what it held back before
+    /// ("Show Sessions" moved off "In Use"). Nothing while watching is off.
+    func reportAgain() {
+        guard enabled else { return }
+        lastKeys = [:]
+        scheduleScan(after: 0)
+    }
+
     func setEnabled(_ on: Bool) {
         enabled = on
         if on {

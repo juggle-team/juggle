@@ -29,10 +29,11 @@ final class ChatGPTWatcher {
 
     private let queue = DispatchQueue(label: "Juggle.ChatGPTWatcher", qos: .utility)
     private let codexHome = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
-    /// How far back the app's chats are listed (`SessionStore.reach`). Main thread; a change reads again.
-    var maxAge: TimeInterval {
-        didSet { if maxAge != oldValue { poll() } }
-    }
+    /// How far back the app's chats are listed (`SessionStore.reach`). Main thread; read at each look.
+    var maxAge: TimeInterval
+    /// The last turn of each Codex session file, by path, as read at the file's modification date. Only on
+    /// `queue`. (Reaching back days, a look would otherwise read the end of every file again.)
+    private var turns: [String: (modified: Date, turn: CodexTurn)] = [:]
     private let onUpdate: ([Item]) -> Void
     private let folders = FolderWatch()
     private var backstop: Timer?
@@ -66,6 +67,9 @@ final class ChatGPTWatcher {
         [codexHome.appendingPathComponent("sqlite").path, codexHome.appendingPathComponent("sessions").path,
          ChatGPTLog.root.path]
     }
+
+    /// Reads again now (the reach changed).
+    func lookAgain() { poll() }
 
     /// Reads now, or once the read under way is over; at most once a second, as the app's log changes often.
     private func poll() {
@@ -142,11 +146,16 @@ final class ChatGPTWatcher {
         let root = codexHome.appendingPathComponent("sessions")
         guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey]) else { return [] }
         var items: [Item] = []
+        var read: [String: (modified: Date, turn: CodexTurn)] = [:]
+        defer { turns = read } // (files no longer looked at are forgotten)
         for case let file as URL in files where file.pathExtension == "jsonl" {
             guard let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                   modified > cutoff else { continue }
             let name = file.deletingPathExtension().lastPathComponent // rollout-<date>-<uuid>
-            guard name.count > 36, let last = CodexRollout.turn(in: file) else { continue }
+            guard name.count > 36 else { continue }
+            let cached = turns[file.path].flatMap { $0.modified == modified ? $0.turn : nil }
+            guard let last = cached ?? CodexRollout.turn(in: file) else { continue }
+            read[file.path] = (modified, last)
             let id = String(name.suffix(36))
             // A turn with no end and no writing for an hour was interrupted.
             let thinking = last.running && Date().timeIntervalSince(modified) < 3600

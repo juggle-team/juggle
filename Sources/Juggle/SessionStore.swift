@@ -14,8 +14,12 @@ final class SessionStore: ObservableObject {
     /// can no longer be private to this file.
     @Published var sessions: [Session] = [] {
         didSet {
+            // The list as "In Use" admits it, assigned below: this didSet runs again for it, and has nothing to do.
+            if admitting { return }
             if onlyWorking, let admitted = Self.admitted(sessions, before: oldValue, restorable: restorable) {
-                sessions = admitted // (a property's own didSet doesn't run again for this)
+                admitting = true
+                sessions = admitted
+                admitting = false
             }
             if !restorable.isEmpty {
                 // A kept row that left again (its tab closed) is not kept any more.
@@ -28,18 +32,20 @@ final class SessionStore: ObservableObject {
         }
     }
     /// How far back the list reaches ("Show Sessions"): open sessions active in the last 24 hours (the default),
-    /// 3 days or week, or only sessions at work. A change applies at once; turning "At Work" on leaves the rows
-    /// already listed.
+    /// 3 days or 7 days, or only sessions in use. A change applies at once; choosing "In Use" leaves the rows
+    /// already listed (of the last 24 hours).
     @Published var reach: SessionReach = Config.isolated ? Config.reachWhenIsolated
         : SessionReach.saved(UserDefaults.standard.string(forKey: "sessionReach")) {
         didSet {
             guard reach != oldValue else { return }
             if !Config.isolated { UserDefaults.standard.set(reach.rawValue, forKey: "sessionReach") }
-            reachChanged()
+            reachChanged(from: oldValue)
         }
     }
-    /// "At Work": a session joins the list only once it works or needs you, not when a chat or tab is merely opened.
-    var onlyWorking: Bool { reach == .atWork }
+    /// "In Use": a session joins the list only once it works or needs you, not when a chat or tab is merely opened.
+    var onlyWorking: Bool { reach == .inUse }
+    /// `sessions` is being set to the list "In Use" admits (see its didSet).
+    private var admitting = false
     /// Rows that were listed when Juggle last quit: they come back as they were when their tab or window
     /// says so again, working or not, for a short while after launch (see `load`).
     var restorable = Set<String>()
@@ -819,13 +825,30 @@ final class SessionStore: ObservableObject {
         if result != sessions { sessions = result }
     }
 
+    /// A desktop app session that has finished, is not running, no window shows, and had its last activity
+    /// longer ago than the list reaches (`reach.age`): it leaves the list.
+    static func pastReach(_ s: Session, age: TimeInterval, now: Date, live: Set<String>, shown: Set<String>) -> Bool {
+        s.kind == .desktop && !s.dataDir.isEmpty && s.status == .done && !live.contains(s.id)
+            && now.timeIntervalSince(s.lastUpdate) > age
+            && !shown.contains(s.id) && (s.desktopKey.isEmpty || !shown.contains(s.desktopKey))
+    }
+
     /// "Show Sessions" changed. What is now past the reach leaves, and the disk, ChatGPT's chats and claude.ai's
     /// last list are looked at again, so what it now takes in comes at once.
-    private func reachChanged() {
+    private func reachChanged(from old: SessionReach) {
         history.maxAge = reach.age
         chatGPTWatcher?.maxAge = reach.age
+        chatGPTWatcher?.lookAgain()
         tidy()
-        if let last = lastWebCode { mergeWebCode(last) }
+        if old == .inUse {
+            // What "In Use" held back is open all the same: tabs and windows that show a quiet session say so
+            // again, as when Juggle starts.
+            followWebOpen(newChats: webOpen.filter { !$0.hasPrefix("web-session_") }.map { String($0.dropFirst("web-".count)) })
+            desktopWatcher?.reportAgain()
+        }
+        // (Only the rows claude.ai's last list now lets in: its states are up to half a minute old, and tabs
+        // and windows may have said newer things since.)
+        if let last = lastWebCode { mergeWebCode(last, rowsOnly: true) }
         history.rescanSoon(after: 0)
     }
 
@@ -839,11 +862,8 @@ final class SessionStore: ObservableObject {
         var list = sessions
         // Desktop app sessions are listed for a while after their last activity (`reach`, while their copy runs).
         let live = Set(liveSessions(in: HistoryScanner.configDirs()).map(\.id))
-        let age = reach.age
-        let stale = Set(list.lazy.filter { s in s.kind == .desktop && !s.dataDir.isEmpty && s.status == .done
-            && !live.contains(s.id) && now.timeIntervalSince(s.lastUpdate) > age
-            && !self.desktopShown.contains(s.id) && (s.desktopKey.isEmpty || !self.desktopShown.contains(s.desktopKey))
-        }.map(\.id))
+        let age = reach.age, shown = desktopShown
+        let stale = Set(list.lazy.filter { Self.pastReach($0, age: age, now: now, live: live, shown: shown) }.map(\.id))
         keepPins(of: list.filter { stale.contains($0.id) })
         list.removeAll { stale.contains($0.id) }
         dropGoneFromApp(&list)

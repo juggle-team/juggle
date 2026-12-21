@@ -29,7 +29,10 @@ final class ChatGPTWatcher {
 
     private let queue = DispatchQueue(label: "Juggle.ChatGPTWatcher", qos: .utility)
     private let codexHome = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
-    private let maxAge: TimeInterval
+    /// How far back the app's chats are listed (`SessionStore.reach`). Main thread; a change reads again.
+    var maxAge: TimeInterval {
+        didSet { if maxAge != oldValue { poll() } }
+    }
     private let onUpdate: ([Item]) -> Void
     private let folders = FolderWatch()
     private var backstop: Timer?
@@ -70,8 +73,9 @@ final class ChatGPTWatcher {
         guard !busy else { again = true; return }
         busy = true
         let pid = NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundleID).first?.processIdentifier
+        let maxAge = maxAge // (read here, on the main thread)
         queue.async { [weak self] in
-            let items = self?.read(pid: pid)
+            let items = self?.read(pid: pid, maxAge: maxAge)
             DispatchQueue.main.async {
                 guard let self else { return }
                 // nil = the database was busy or unreadable this time: keep what is shown.
@@ -94,7 +98,7 @@ final class ChatGPTWatcher {
 
     private struct Chat { var title = ""; var date = Date.distantPast }
 
-    private func read(pid: pid_t?) -> [Item]? {
+    private func read(pid: pid_t?, maxAge: TimeInterval) -> [Item]? {
         let cutoff = Date().addingTimeInterval(-maxAge)
         let dbPath = codexHome.appendingPathComponent("sqlite/codex.db").path
         var chats: [String: Chat] = [:]

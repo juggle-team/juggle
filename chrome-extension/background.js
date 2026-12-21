@@ -126,7 +126,8 @@ chrome.runtime.onInstalled.addListener(async () => {
 // Read from claude.ai the way its Code page fills its own sidebar. This address isn't a documented API:
 // if it stops working, these sessions are simply not listed.
 
-const CODE_RECENT_MS = 24 * 3600 * 1000;
+// A week: Juggle lists those of the last day, 3 days or week, as the user chose ("Show Sessions").
+const CODE_RECENT_MS = 7 * 24 * 3600 * 1000;
 let codeAccount = "";
 let polling = false;
 let lastPoll = 0;

@@ -132,7 +132,7 @@ class Juggle:
 
 
 def only_working(test):
-    """A test of "Only Sessions at Work" turned on: a session is listed only once it works."""
+    """A test with "At Work" chosen under "Show Sessions": a session is listed only once it works."""
     test.only_working = True
     return test
 
@@ -303,6 +303,16 @@ def test_a_chat_tab_is_listed_only_once_it_works_and_not_again_when_reopened(j):
     j.post(status("done"))
     time.sleep(1.5)
     assert "web-e2e-chat-3" not in j.rows(), "a finished chat came back when its tab opened again"
+
+
+@only_working
+def test_a_code_session_claude_ai_says_is_working_is_listed_at_once(j):
+    """claude.ai's list of Code sessions says one an open tab shows is working: listed, working, at once."""
+    j.post({"hook_event_name": "ExternalOpen", "chats": [], "code": ["session_e2e0001"], "extension_version": "e2e"})
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    j.post({"hook_event_name": "ExternalCode", "source": "Chrome", "account": "you@work.com", "extension_version": "e2e",
+            "sessions": [{"id": "session_e2e0001", "title": "Port the CSV parser", "status": "working", "updated_at": stamp}]})
+    j.wait_for("listed while it works", lambda r: r.get("web-session_e2e0001", {}).get("status") == "thinking")
 
 
 def main():

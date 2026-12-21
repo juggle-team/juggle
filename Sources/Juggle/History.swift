@@ -18,6 +18,8 @@ struct ScannedSession {
     var busy = false
     /// Claude Code says this session is running and idle (not working), since this moment.
     var idleSince: Date?
+    /// How it stands when it is first listed, when its source says (claude.ai's list of Code sessions).
+    var status: SessionStatus = .done
 }
 
 /// Which account each place belongs to, by the name shown in the list (the account's email address).
@@ -40,6 +42,8 @@ final class HistoryScanner {
     var onResult: (([ScannedSession], AccountBook) -> Void)?
 
     private let queue = DispatchQueue(label: "Juggle.History", qos: .utility)
+    /// How far back a look reaches: sessions active longer ago are left out (`SessionStore.reach`). Main thread.
+    var maxAge: TimeInterval = SessionReach.standard.age
     private var timer: Timer?
     private var soon: DispatchWorkItem?
     // Used on `queue` only.
@@ -78,9 +82,10 @@ final class HistoryScanner {
     private func scan() {
         guard !scanning else { scanAgain = true; return }
         scanning = true
+        let maxAge = maxAge // (read here, on the main thread)
         queue.async { [weak self] in
             guard let self else { return }
-            let (found, book) = self.collect()
+            let (found, book) = self.collect(maxAge: maxAge)
             DispatchQueue.main.async {
                 self.scanning = false
                 self.lastScanEnd = Date()
@@ -117,9 +122,9 @@ final class HistoryScanner {
         var orgID = ""
     }
 
-    private func collect() -> ([ScannedSession], AccountBook) {
+    private func collect(maxAge: TimeInterval) -> ([ScannedSession], AccountBook) {
         Profiles.shared.lookAtRunningIfDue()
-        let cutoff = Date().addingTimeInterval(-SessionStore.window)
+        let cutoff = Date().addingTimeInterval(-maxAge)
         var known: [Account] = []
         var dirAccount: [String: Account] = [:]
         var raws: [String: Raw] = [:]

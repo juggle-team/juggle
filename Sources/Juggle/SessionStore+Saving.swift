@@ -47,7 +47,7 @@ extension SessionStore {
             return
         }
         let now = Date()
-        dismissed = saved.dismissed.filter { now.timeIntervalSince($0.value) < Self.window }
+        dismissed = saved.dismissed.filter { now.timeIntervalSince($0.value) < SessionReach.longest }
         // Only what is open now is listed. A Claude Code process that still runs is known at once; a window of
         // the desktop app or a Chrome tab says so in a moment, and its session comes back then.
         for id in (saved.pins ?? []) + saved.sessions.filter(\.pinned).map(\.id) {
@@ -67,7 +67,7 @@ extension SessionStore {
         }
         var list = all.filter {
             !$0.id.hasPrefix("chrome-") && (live.contains($0.id)
-                || inRunningCopy($0, copies) && now.timeIntervalSince($0.lastUpdate) < Self.window)
+                || inRunningCopy($0, copies) && now.timeIntervalSince($0.lastUpdate) < reach.age)
         }
         for s in list where s.pinned { savedPins[Self.pinKey(s.id)] = nil }
         // We can't know what kept running while Juggle was closed; a running session says so with its next step.

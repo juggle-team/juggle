@@ -280,7 +280,7 @@ extension SessionStore {
             let title = (item.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if !webOpen.contains("web-\(item.id)") {
                 // Not in a tab: listed as a session of the desktop copy on this account (last 24 hours), or not at all.
-                guard let cloudCopy, now.timeIntervalSince(date) < Self.window else { return nil }
+                guard let cloudCopy, now.timeIntervalSince(date) < reach.age else { return nil }
                 let id = "desktop-code-\(item.id)"
                 states[id] = (status, item.status == "failed", date)
                 if item.status == "blocked" { blocked.insert(id) }
@@ -292,7 +292,8 @@ extension SessionStore {
                     account: account,
                     sourceOverride: "Claude app",
                     url: "claude://claude.ai/epitaxy/\(item.id)",
-                    dataDir: cloudCopy
+                    dataDir: cloudCopy,
+                    status: status // (listed as it stands at once: "At Work" lists only a session at work)
                 )
             }
             // (Its tab says itself when it asks something; the list's finished turn would undo that.)
@@ -305,7 +306,8 @@ extension SessionStore {
                 lastActivity: date,
                 account: p.account ?? "",
                 sourceOverride: "Chrome",
-                url: "https://claude.ai/code/\(item.id)"
+                url: "https://claude.ai/code/\(item.id)",
+                status: status
             )
         }
         if !shownElsewhere.isEmpty { sessions.removeAll { shownElsewhere.contains($0.id) } }

@@ -1,7 +1,7 @@
 import XCTest
 @testable import Juggle
 
-/// With "Only Sessions at Work" on, a session joins the list only once it works or needs you: a chat or tab
+/// With "At Work" chosen under "Show Sessions", a session joins the list only once it works or needs you: a chat or tab
 /// that is merely opened is not listed. Made-up sessions only.
 final class OnlyWorkingTests: XCTestCase {
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)

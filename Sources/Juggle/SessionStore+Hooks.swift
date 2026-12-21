@@ -333,7 +333,7 @@ extension SessionStore {
         for i in list.indices {
             var s = list[i]
             guard let (listed, failed, date) = states[s.id] else { continue }
-            let status = Self.listedStatus(listed, blocked: blocked.contains(s.id), row: s.status)
+            let status = Self.listedStatus(listed, blocked: blocked.contains(s.id), activity: date, current: s)
             let before = s.status
             if s.status != status || s.failed != failed {
                 s.status = status
@@ -460,8 +460,14 @@ extension SessionStore {
 
     /// The state claude.ai's list of Code sessions gives a row. Its "blocked" says only that the turn is over and
     /// waits for the user, with a real ask or with a question in its text. A row a window saw asking keeps its
-    /// ask: turned to done, it would be asked anew, and announced again, the next time a window shows it.
-    static func listedStatus(_ listed: SessionStatus, blocked: Bool, row: SessionStatus) -> SessionStatus {
-        blocked && row == .waiting ? .waiting : listed
+    /// ask while the session has done nothing since (turned to done, it would be asked anew, and announced again,
+    /// the next time a window shows it). Activity after the ask began means it was answered: the list wins.
+    static func listedStatus(_ listed: SessionStatus, blocked: Bool, activity: Date, current: Session) -> SessionStatus {
+        let sameAsk = activity <= current.since.addingTimeInterval(askClockSlack)
+        return blocked && current.status == .waiting && sameAsk ? .waiting : listed
     }
+
+    /// How far claude.ai's clock, and its stamp for the turn that asked, may run ahead of the moment a window
+    /// here saw the ask. (Answering and a whole new turn take longer than this.)
+    static let askClockSlack: TimeInterval = 10
 }

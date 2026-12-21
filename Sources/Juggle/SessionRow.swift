@@ -18,6 +18,8 @@ struct SessionRow: View, Equatable {
     let action: () -> Void
     let onPin: () -> Void
     let onClose: () -> Void
+    /// Folded away in its group: it shows nothing, its tooltip included.
+    @Environment(\.rowsFolded) private var folded
     /// The pointer is on this row, as far as this row knows; see `hovering`.
     @State private var pointerIn = false
     @ObservedObject private var hover = RowHover.shared
@@ -180,7 +182,7 @@ struct SessionRow: View, Equatable {
             if keyboard, !selected, case .active = phase { ListKeyboard.pointerMoved.send(session.id) }
         }
         .pointer(.pointingHand, menu: true)
-        .help(session.tooltip(origin: loose ? session.originLabel : nil))
+        .help(folded ? "" : session.tooltip(origin: loose ? session.originLabel : nil))
     }
 
     @ViewBuilder private var plate: some View {

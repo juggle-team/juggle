@@ -5,9 +5,10 @@ import SwiftUI
 /// Drawn here (not Anthropic's artwork), after the spinner Claude shows while it thinks.
 struct ClaudeSpark: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.rowsFolded) private var folded
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || folded)) { timeline in
             Canvas { context, size in
                 Self.drawRays(in: &context, size: size, time: timeline.date.timeIntervalSinceReferenceDate)
             }
@@ -40,9 +41,10 @@ struct ClaudeSpark: View {
 /// The "ChatGPT or Codex is working" mark: OpenAI's knot, white, turning as slowly as Claude's spark does.
 struct OpenAIKnot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.rowsFolded) private var folded
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || folded)) { timeline in
             let turn = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate * 0.6
             Image(nsImage: Self.knot)
                 .resizable()
@@ -75,6 +77,7 @@ struct StatusDot: View {
     var openAI = false
     @State private var animate = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.rowsFolded) private var folded
 
     var body: some View {
         let scale = size / 32
@@ -90,12 +93,17 @@ struct StatusDot: View {
                      rimTop: Theme.claude.opacity(0.7), rimBottom: Theme.claude.opacity(0.10))
                 ClaudeSpark().frame(width: 16 * scale, height: 16 * scale)
             case .waiting:
-                // Violet is yours: the one solid icon in the column, and the only one that moves you.
-                Circle()
-                    .fill(Theme.violet.opacity(0.4))
-                    .scaleEffect(animate ? 1.4 : 1)
-                    .opacity(animate ? 0 : 1)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 1.6).delay(1.2).repeatForever(autoreverses: false), value: animate)
+                // Violet is yours: the one solid icon in the column, and the only one that moves you. (It pulses
+                // from when it shows, and not while its group is folded.)
+                if !folded {
+                    Circle()
+                        .fill(Theme.violet.opacity(0.4))
+                        .scaleEffect(animate ? 1.4 : 1)
+                        .opacity(animate ? 0 : 1)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 1.6).delay(1.2).repeatForever(autoreverses: false), value: animate)
+                        .onAppear { animate = true }
+                        .onDisappear { animate = false }
+                }
                 Bead(top: Color(hex: 0x9580FF), bottom: Color(hex: 0x6040E8),
                      rimTop: .white.opacity(0.4), rimBottom: .white.opacity(0.02))
                     .shadow(color: Theme.violet.opacity(0.35), radius: 3, x: 0, y: 1)
@@ -116,7 +124,6 @@ struct StatusDot: View {
         }
         .frame(width: size, height: size)
         .animation(.easeOut(duration: 0.25), value: unseen)
-        .onAppear { animate = true }
         .accessibilityHidden(true) // (its row says the state in words)
     }
 

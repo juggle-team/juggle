@@ -25,12 +25,17 @@ final class RowHover: ObservableObject {
     @Published var id: String?
 }
 
-/// A row coming or going opens or closes from its top, at the pace the rows under it move: the row
-/// below is never over it, as it would be over a row that only faded where it was.
-private struct Collapse: ViewModifier {
-    let shown: CGFloat
+/// A row or group coming or going opens or closes from its top, at the pace the rows under it move: the
+/// row below is never over it, as it would be over a row that only faded where it was. (Animatable, so
+/// its fade is worked out at every step of the way, not only at the two ends.)
+private struct Collapse: ViewModifier, Animatable {
+    var shown: CGFloat
     /// How much sooner than the height the opacity goes: `shown` to this power.
     let fade: CGFloat
+    var animatableData: CGFloat {
+        get { shown }
+        set { shown = newValue }
+    }
 
     func body(content: Content) -> some View {
         content
@@ -117,7 +122,12 @@ struct SessionList: View {
                                 }
                             }
                             // Folding closes the rows like a drawer: they stay, and their height goes, so what is
-                            // under them moves up with their edge and never over them.
+                            // under them moves up with their edge and never over them. They fade out ahead of the
+                            // edge (and in behind it), and nothing in them moves while they are folded.
+                            .environment(\.rowsFolded, folded)
+                            .opacity(folded ? 0 : 1)
+                            .animation(PanelController.reduceMotion ? nil : folded ? .easeOut(duration: 0.12) : .easeIn(duration: 0.2),
+                                       value: folded)
                             .frame(height: folded ? 0 : nil, alignment: .top)
                             .clipped()
                             .allowsHitTesting(!folded)
@@ -128,7 +138,9 @@ struct SessionList: View {
                 }
                 // One motion for the whole list, as its height has: a row or group that comes, goes or
                 // changes place, or a group that folds, moves everything under it at the same pace, so
-                // nothing jumps ahead and slides over a row still on its way.
+                // nothing jumps ahead and slides over a row still on its way. A search filters at once: as you
+                // type, the list is the answer, not a motion to wait for.
+                .animation(nil, value: store.query)
                 .animation(PanelController.reduceMotion ? nil : PanelController.stripMotion,
                            value: groups.map { [$0.label] + (store.isFolded($0.label) ? [] : $0.sessions.map(\.id)) })
                 .padding(.horizontal, Metrics.gutter)
@@ -330,8 +342,7 @@ struct GroupHeader: View {
             HStack(spacing: Metrics.symbolGap) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 8, weight: .bold))
-                    .rotationEffect(.degrees(folded ? 0 : 90))
-                    .animation(.easeOut(duration: 0.15), value: folded)
+                    .rotationEffect(.degrees(folded ? 0 : 90)) // (turning with the list's motion)
                     .opacity(bare ? 0 : hovering ? 1 : 0.62)
                     .frame(width: Metrics.symbol)
                 label
@@ -350,6 +361,8 @@ struct GroupHeader: View {
                         chips(upTo: 1)
                     }
                     .besideIcons()
+                    // (Gone as the rows come back, not hanging on beside them.)
+                    .transition(.opacity.animation(.easeOut(duration: 0.1)))
                 }
             }
             .foregroundColor(hovering ? .white : Theme.chipText)

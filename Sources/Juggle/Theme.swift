@@ -71,12 +71,18 @@ extension View {
 }
 
 private struct StripClosedKey: EnvironmentKey { static let defaultValue = false }
+private struct RowsFoldedKey: EnvironmentKey { static let defaultValue = false }
 
 extension EnvironmentValues {
     /// The list is closed to a strip: only its icons show.
     var stripClosed: Bool {
         get { self[StripClosedKey.self] }
         set { self[StripClosedKey.self] = newValue }
+    }
+    /// The rows are folded away in their group: out of sight, so nothing in them moves.
+    var rowsFolded: Bool {
+        get { self[RowsFoldedKey.self] }
+        set { self[RowsFoldedKey.self] = newValue }
     }
 }
 

@@ -2,7 +2,8 @@ import AppKit
 import Foundation
 
 final class SessionStore: ObservableObject {
-    /// While a copy of the desktop app runs, its sessions active within this long are listed.
+    /// How long a chat whose tab closed is remembered (see `closedChats`). How long open sessions of the apps
+    /// are listed is the user's choice: `reach`.
     static let window: TimeInterval = 24 * 3600
     /// The desktop app's link that opens one of its own Code sessions: …?session=local_<id>.
     static let desktopSessionLink = "claude://code/continue?session="
@@ -13,11 +14,56 @@ final class SessionStore: ObservableObject {
     /// can no longer be private to this file.
     @Published var sessions: [Session] = [] {
         didSet {
+            // The list as "In Use" admits it, assigned below: this didSet runs again for it, and has nothing to do.
+            if admitting { return }
+            if onlyWorking, let admitted = Self.admitted(sessions, before: oldValue, restorable: restorable) {
+                admitting = true
+                sessions = admitted
+                admitting = false
+            }
+            if !restorable.isEmpty {
+                // A kept row that left again (its tab closed) is not kept any more.
+                let now = Set(sessions.map(\.id))
+                restorable.subtract(oldValue.map(\.id).filter { !now.contains($0) })
+            }
             onChange?()
             // (A live line alone is never saved: see `setLive`.)
             if !liveOnly { scheduleSave() }
         }
     }
+    /// How far back the list reaches ("Show Sessions"): open sessions active in the last 24 hours (the default),
+    /// 3 days or 7 days, or only sessions in use. A change applies at once; choosing "In Use" leaves the rows
+    /// already listed (of the last 24 hours).
+    @Published var reach: SessionReach = Config.isolated ? Config.reachWhenIsolated
+        : SessionReach.saved(UserDefaults.standard.string(forKey: "sessionReach")) {
+        didSet {
+            guard reach != oldValue else { return }
+            if !Config.isolated { UserDefaults.standard.set(reach.rawValue, forKey: "sessionReach") }
+            reachChanged(from: oldValue)
+        }
+    }
+    /// "In Use": a session joins the list only once it works or needs you, not when a chat or tab is merely opened.
+    var onlyWorking: Bool { reach == .inUse }
+    /// `sessions` is being set to the list "In Use" admits (see its didSet).
+    private var admitting = false
+    /// Rows that were listed when Juggle last quit: they come back as they were when their tab or window
+    /// says so again, working or not, for a short while after launch (see `load`).
+    var restorable = Set<String>()
+
+    /// With `onlyWorking`, the list with the rows taken out that are new and quiet: a session that was only
+    /// opened. A row already listed stays as it is (finished, it stays until it is removed or closed), and
+    /// so do pinned rows, rows kept from the last launch, and a desktop window's row taking its session's
+    /// id. Nil when nothing is taken out.
+    static func admitted(_ list: [Session], before: [Session], restorable: Set<String>) -> [Session]? {
+        let listed = Set(before.map(\.id))
+        func keeps(_ s: Session) -> Bool {
+            listed.contains(s.id) || s.status != .done || s.pinned || restorable.contains(s.id)
+                || (!s.desktopKey.isEmpty && (listed.contains(s.desktopKey) || restorable.contains(s.desktopKey)))
+        }
+        guard !list.allSatisfy(keeps) else { return nil }
+        return list.filter(keeps)
+    }
+
     /// The change under way touches only live lines (see `SessionStore+Live.swift`).
     var liveOnly = false
     /// What sessions ask and do right now, as their hooks and Codex's say (see `LiveBook`).
@@ -202,6 +248,7 @@ final class SessionStore: ObservableObject {
             }
         }
         watchProfileFolders(lookAgain: false) // (before the first look, so nothing written meanwhile goes unseen)
+        history.maxAge = reach.age
         history.start()
 
         let workspace = NSWorkspace.shared.notificationCenter
@@ -226,7 +273,7 @@ final class SessionStore: ObservableObject {
         if watchDesktop { desktopWatcher?.setEnabled(true) }
         editorWatcher = EditorWatcher(store: self)
         editorWatcher?.setEnabled(watchDesktop)
-        chatGPTWatcher = ChatGPTWatcher(maxAge: Self.window) { [weak self] in self?.applyChatGPT($0) }
+        chatGPTWatcher = ChatGPTWatcher(maxAge: reach.age) { [weak self] in self?.applyChatGPT($0) }
         chatGPTWatcher?.start()
     }
 
@@ -356,11 +403,11 @@ final class SessionStore: ObservableObject {
             } else {
                 // Only what is open is listed: a running process, a window or a tab showing it.
                 // (The desktop app counts as open on all its sessions of the last 24 hours while it runs.)
-                let inCopy = !f.dataDir.isEmpty && copies.contains(f.dataDir) && now.timeIntervalSince(f.lastActivity) < Self.window
+                let inCopy = !f.dataDir.isEmpty && copies.contains(f.dataDir) && now.timeIntervalSince(f.lastActivity) < reach.age
                 guard inCopy || live.contains(f.id) || webOpen.contains(f.id) || desktopShown.contains(f.id)
                         || (!f.desktopKey.isEmpty && desktopShown.contains(f.desktopKey)) else { continue }
                 var s = Session(id: f.id, title: f.title, cwd: f.cwd, appBundle: "", termProgram: "",
-                                status: .done, since: f.lastActivity, lastUpdate: f.lastActivity)
+                                status: f.status, since: f.lastActivity, lastUpdate: f.lastActivity)
                 s.pinned = takePin(f.id)
                 // A window of the app showing it was listed first, under the window's key: this row is it.
                 if !f.desktopKey.isEmpty, let w = list.firstIndex(where: { $0.id == f.desktopKey }) {
@@ -440,6 +487,7 @@ final class SessionStore: ObservableObject {
         let now = Date()
         for s in sessions where shouldRemove(s) {
             dismissed[s.id] = now
+            restorable.remove(s.id)
             // (A Codex approval you remove is let go: one whose Codex was killed would otherwise come back as
             // "Needs you" until the watcher gives the turn up, an hour later. It comes back as Working.)
             liveBook.codexRequests[s.id] = nil
@@ -777,7 +825,34 @@ final class SessionStore: ObservableObject {
         if result != sessions { sessions = result }
     }
 
-    /// Every 30 seconds: drop desktop sessions past 24 hours, follow what Chrome's tabs show (a Chrome
+    /// A desktop app session that has finished, is not running, no window shows, and had its last activity
+    /// longer ago than the list reaches (`reach.age`): it leaves the list.
+    static func pastReach(_ s: Session, age: TimeInterval, now: Date, live: Set<String>, shown: Set<String>) -> Bool {
+        s.kind == .desktop && !s.dataDir.isEmpty && s.status == .done && !live.contains(s.id)
+            && now.timeIntervalSince(s.lastUpdate) > age
+            && !shown.contains(s.id) && (s.desktopKey.isEmpty || !shown.contains(s.desktopKey))
+    }
+
+    /// "Show Sessions" changed. What is now past the reach leaves, and the disk, ChatGPT's chats and claude.ai's
+    /// last list are looked at again, so what it now takes in comes at once.
+    private func reachChanged(from old: SessionReach) {
+        history.maxAge = reach.age
+        chatGPTWatcher?.maxAge = reach.age
+        chatGPTWatcher?.lookAgain()
+        tidy()
+        if old == .inUse {
+            // What "In Use" held back is open all the same: tabs and windows that show a quiet session say so
+            // again, as when Juggle starts.
+            followWebOpen(newChats: webOpen.filter { !$0.hasPrefix("web-session_") }.map { String($0.dropFirst("web-".count)) })
+            desktopWatcher?.reportAgain()
+        }
+        // (Only the rows claude.ai's last list now lets in: its states are up to half a minute old, and tabs
+        // and windows may have said newer things since.)
+        if let last = lastWebCode { mergeWebCode(last, rowsOnly: true) }
+        history.rescanSoon(after: 0)
+    }
+
+    /// Every 30 seconds: drop desktop sessions past `reach`, follow what Chrome's tabs show (a Chrome
     /// profile gone quiet shows nothing), settle sessions that stopped reporting, forget old removals and pins.
     private func tidy() {
         followWebOpen() // (a Chrome profile or Chrome itself may have gone quiet)
@@ -785,12 +860,10 @@ final class SessionStore: ObservableObject {
         // Open sessions stay, however old. Chrome says what its tabs show every half minute: when that stops
         // (Chrome quit, the extension gone), its tabs are closed as far as Juggle can tell.
         var list = sessions
-        // Desktop app sessions are listed for 24 hours after their last activity (while their copy runs).
+        // Desktop app sessions are listed for a while after their last activity (`reach`, while their copy runs).
         let live = Set(liveSessions(in: HistoryScanner.configDirs()).map(\.id))
-        let stale = Set(list.lazy.filter { s in s.kind == .desktop && !s.dataDir.isEmpty && s.status == .done
-            && !live.contains(s.id) && now.timeIntervalSince(s.lastUpdate) > Self.window
-            && !self.desktopShown.contains(s.id) && (s.desktopKey.isEmpty || !self.desktopShown.contains(s.desktopKey))
-        }.map(\.id))
+        let age = reach.age, shown = desktopShown
+        let stale = Set(list.lazy.filter { Self.pastReach($0, age: age, now: now, live: live, shown: shown) }.map(\.id))
         keepPins(of: list.filter { stale.contains($0.id) })
         list.removeAll { stale.contains($0.id) }
         dropGoneFromApp(&list)
@@ -814,7 +887,7 @@ final class SessionStore: ObservableObject {
         if result != sessions { sessions = result }
         savedPins = savedPins.filter { now.timeIntervalSince($0.value) < Self.pinsWait }
         let before = dismissed.count
-        dismissed = dismissed.filter { now.timeIntervalSince($0.value) < Self.window }
+        dismissed = dismissed.filter { now.timeIntervalSince($0.value) < SessionReach.longest }
         if dismissed.count != before { scheduleSave() }
     }
 }

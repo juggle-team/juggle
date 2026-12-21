@@ -11,6 +11,7 @@ enum MenuMetrics {
     static let inset: CGFloat = 14
     static let header: CGFloat = 56
     static let modes: CGFloat = 112
+    static let reach: CGFloat = 80
 }
 
 /// Juggle, and how things stand: the mark (juggling while sessions work) and a coloured count of each state.

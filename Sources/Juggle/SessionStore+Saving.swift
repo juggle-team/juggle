@@ -47,7 +47,7 @@ extension SessionStore {
             return
         }
         let now = Date()
-        dismissed = saved.dismissed.filter { now.timeIntervalSince($0.value) < Self.window }
+        dismissed = saved.dismissed.filter { now.timeIntervalSince($0.value) < SessionReach.longest }
         // Only what is open now is listed. A Claude Code process that still runs is known at once; a window of
         // the desktop app or a Chrome tab says so in a moment, and its session comes back then.
         for id in (saved.pins ?? []) + saved.sessions.filter(\.pinned).map(\.id) {
@@ -67,7 +67,7 @@ extension SessionStore {
         }
         var list = all.filter {
             !$0.id.hasPrefix("chrome-") && (live.contains($0.id)
-                || inRunningCopy($0, copies) && now.timeIntervalSince($0.lastUpdate) < Self.window)
+                || inRunningCopy($0, copies) && now.timeIntervalSince($0.lastUpdate) < reach.age)
         }
         for s in list where s.pinned { savedPins[Self.pinKey(s.id)] = nil }
         // We can't know what kept running while Juggle was closed; a running session says so with its next step.
@@ -76,8 +76,15 @@ extension SessionStore {
             list[i].status = .done
             list[i].since = list[i].lastUpdate
         }
+        // The rows listed at quitting come back when their tab or window reports, finished or not, if it does
+        // soon: one that doesn't was closed while Juggle was away.
+        restorable = Set(all.map(\.id)).subtracting(dismissed.keys)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.restoreGrace) { [weak self] in self?.restorable = [] }
         sessions = sorted(list)
     }
+
+    /// How long after launch the rows listed at quitting can come back from a tab or window's report.
+    static let restoreGrace: TimeInterval = 120
 
     func scheduleSave() {
         guard saveWork == nil else { return }

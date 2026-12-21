@@ -33,7 +33,7 @@ You start Claude Code in a terminal, hand Codex another task, leave a claude.ai 
 
 - **One list for Claude, ChatGPT and Codex.** Claude Code in terminals and editors (iTerm, Terminal, Warp, Ghostty, Cursor, VS Code), every copy of the Claude desktop app, claude.ai in Chrome, the ChatGPT desktop app, and Codex, from the app or the `codex` command. Each session says where it lives and under which account, so work and personal sit side by side without mixing.
 - **It tells you when one needs you, and what it is asking.** A violet question mark the moment Claude or Codex asks for approval or a choice, with the ask itself on the row (`Allow Bash: npm test?`), and a short notice beside the strip if the list is closed. A working Claude Code or Codex session says what it is doing (`Editing RateLimiter.swift`, `Running cargo test`). ChatGPT chats show when they are working and when they are done.
-- **Only what is open.** A Claude Code session is listed while it runs, a claude.ai chat while a tab shows it, and the Claude or ChatGPT app's chats of the last day while that app runs and still has them. Close, archive or delete it and it goes.
+- **Only what is open.** A Claude Code session is listed while it runs, a claude.ai chat while a tab shows it, and the Claude or ChatGPT app's chats of the last 24 hours while that app runs and still has them. Close, archive or delete it and it goes. Under **Show Sessions** the list can reach back 3 or 7 days instead, or take in only sessions in use: then opening one adds nothing, and a session joins once it works or needs you.
 - **One click goes back.** To its tab in iTerm or Terminal, its editor, its Claude app window (in the copy signed in to the right account), its claude.ai tab, or the chat or Codex session in the ChatGPT app. A terminal session you closed is continued with `claude --resume`.
 - **Two ways to keep it, both out of the way.** A strip one icon wide at either edge of the screen, where hovering slides the list out with every icon kept in its row. Or a round widget you drag anywhere, juggling one ball for each session at work, with a count of what changed since you looked; hover it and the list opens beside it.
 - **Nothing leaves your Mac.** No account, no server, no analytics: the app makes no connections of its own and listens only on `127.0.0.1`. [What it reads](#privacy).
@@ -95,6 +95,7 @@ When a session finishes, hits an error or needs you while the list is closed, a 
 - Group sessions by account, and fold the groups you don't need.
 - Pin a session to the top, or search: Return goes to the first match.
 - Keep the list open instead of opening it on hover.
+- Choose how far back the list reaches: the last 24 hours, 3 days or 7 days, or only the sessions in use (**Show Sessions**).
 
 All of it is in the [guide](docs/GUIDE.md).
 
@@ -106,7 +107,7 @@ All of it is in the [guide](docs/GUIDE.md).
 | claude.ai in Chrome | A small Chrome extension | 3 clicks |
 | Claude desktop app: Code and Cowork sessions | The app's own records on your Mac | Automatic |
 | Claude desktop app: chats, and live status of what's open (including cloud) | macOS Accessibility (beta) | 1 switch |
-| ChatGPT desktop app: chats of the last 24 hours while it runs (working / done) | The app's own records on your Mac (`~/.codex` and its log) | Automatic |
+| ChatGPT desktop app: chats of the last 24 hours (or 3 or 7 days: **Show Sessions**) while it runs (working / done) | The app's own records on your Mac (`~/.codex` and its log) | Automatic |
 | Codex, from the app or the `codex` command (working / needs you / done, and what it is running) | The session files Codex keeps on your Mac (`~/.codex/sessions`), and a Codex hook for its approvals | Automatic; the hook is approved once in Codex (`/hooks`) |
 
 Several Claude Code config folders (`~/.claude`, `~/.claude-<name>`) and several copies of the desktop app are all found from what is running, whatever their folders are called. Sessions appear as soon as Juggle starts, with no message needed first; the [guide](docs/GUIDE.md#the-order-and-the-labels) says how the list is ordered and labelled.

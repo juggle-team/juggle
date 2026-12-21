@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Juggle (Chrome)",
-  "version": "0.10",
+  "version": "0.11",
   "description": "Shows your claude.ai chats and Claude Code sessions on the web in the Juggle panel on your Mac.",
   "icons": {
     "16": "icons/icon-16.png",

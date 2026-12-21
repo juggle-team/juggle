@@ -118,6 +118,14 @@ struct WidgetMenu: View {
             Toggle(isOn: $store.grouped) { Label("Group by Account", systemImage: "person.2") }
         }
         Divider()
+        Section("Show Sessions") {
+            Picker("Show Sessions", selection: $store.reach) {
+                ForEach(SessionReach.allCases) { Label($0.longTitle, systemImage: $0.symbol).tag($0) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        }
+        Divider()
         Section("Sessions") {
             Button { store.clearDone() } label: { Label("Clear Finished Sessions", systemImage: "checkmark.circle") }
             Button { RemoveAllSessions.confirm(store) } label: { Label("Remove All Sessions…", systemImage: "trash") }

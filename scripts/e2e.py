@@ -40,7 +40,7 @@ def free_port():
 
 
 class Juggle:
-    def __init__(self):
+    def __init__(self, only_working=False):
         self.home = tempfile.mkdtemp(prefix="juggle-e2e-")
         self.claude = os.path.join(self.home, ".claude")
         for sub in ("projects", "sessions"):
@@ -49,7 +49,8 @@ class Juggle:
         self.children = []
         self.log = os.path.join(self.home, "juggle.log")
         self.port = free_port()
-        env = dict(os.environ, JUGGLE_HOME=self.home, JUGGLE_PORT=str(self.port))
+        env = dict(os.environ, JUGGLE_HOME=self.home, JUGGLE_PORT=str(self.port),
+                   JUGGLE_ONLY_WORKING="1" if only_working else "0")
         with open(self.log, "w") as log:
             self.app = subprocess.Popen([BINARY], env=env, stdout=log, stderr=log)
         deadline = time.time() + 20
@@ -128,6 +129,12 @@ class Juggle:
         with open(os.path.join(self.claude, "sessions", f"{child.pid}.json"), "w") as f:
             json.dump({"pid": child.pid, "sessionId": session_id, "cwd": cwd, "startedAt": int(time.time() * 1000)}, f)
         return child, transcript
+
+
+def only_working(test):
+    """A test with "In Use" chosen under "Show Sessions": a session is listed only once it works."""
+    test.only_working = True
+    return test
 
 
 def hook(event, session_id, transcript, **extra):
@@ -259,13 +266,62 @@ def test_requests_from_elsewhere_are_refused(j):
     assert sid not in j.rows(), "a request without Juggle's header changed the list"
 
 
+@only_working
+def test_a_session_only_opened_is_not_listed_until_it_works(j):
+    sid = "e2e00000-0000-4000-8000-000000000006"
+    child, transcript = j.running_claude(sid, first_message="Only opened")
+    j.post(hook("SessionStart", sid, transcript))
+    time.sleep(1.5)
+    assert sid not in j.rows(), "a session that was only started is listed"
+    j.post(hook("UserPromptSubmit", sid, transcript, prompt="Now it works"))
+    j.wait_for("a prompt lists it, working", lambda r: r.get(sid, {}).get("status") == "thinking")
+    j.post(hook("Stop", sid, transcript))
+    j.wait_for("finished, it stays", lambda r: r.get(sid, {}).get("status") == "done")
+    child.kill()
+    j.wait_for("it leaves when its process ends", lambda r: sid not in r)
+
+
+@only_working
+def test_a_chat_tab_is_listed_only_once_it_works_and_not_again_when_reopened(j):
+    def tabs(*chats):
+        return {"hook_event_name": "ExternalOpen", "chats": list(chats), "code": [], "extension_version": "e2e"}
+
+    def status(state):
+        return {"hook_event_name": "ExternalStatus", "session_id": "web-e2e-chat-3", "status": state,
+                "title": "E2E chat", "url": "https://claude.ai/chat/e2e-chat-3", "source": "Chrome"}
+    j.post(tabs("e2e-chat-3"))
+    j.post(status("done"))
+    time.sleep(1.5)
+    assert "web-e2e-chat-3" not in j.rows(), "a chat only opened in a tab is listed"
+    j.post(status("thinking"))
+    j.wait_for("listed once it works", lambda r: r.get("web-e2e-chat-3", {}).get("status") == "thinking")
+    j.post(status("done"))
+    j.wait_for("finished, it stays", lambda r: r.get("web-e2e-chat-3", {}).get("status") == "done")
+    j.post(tabs())
+    j.wait_for("gone with its tab", lambda r: "web-e2e-chat-3" not in r)
+    j.post(tabs("e2e-chat-3"))
+    j.post(status("done"))
+    time.sleep(1.5)
+    assert "web-e2e-chat-3" not in j.rows(), "a finished chat came back when its tab opened again"
+
+
+@only_working
+def test_a_code_session_claude_ai_says_is_working_is_listed_at_once(j):
+    """claude.ai's list of Code sessions says one an open tab shows is working: listed, working, at once."""
+    j.post({"hook_event_name": "ExternalOpen", "chats": [], "code": ["session_e2e0001"], "extension_version": "e2e"})
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    j.post({"hook_event_name": "ExternalCode", "source": "Chrome", "account": "you@work.com", "extension_version": "e2e",
+            "sessions": [{"id": "session_e2e0001", "title": "Port the CSV parser", "status": "working", "updated_at": stamp}]})
+    j.wait_for("listed while it works", lambda r: r.get("web-session_e2e0001", {}).get("status") == "thinking")
+
+
 def main():
     if not os.access(BINARY, os.X_OK):
         raise SystemExit(f"No Juggle binary at {BINARY}: run `swift build -c release` first")
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0
     for test in tests:
-        j = Juggle()
+        j = Juggle(only_working=getattr(test, "only_working", False))
         started = time.time()
         try:
             test(j)

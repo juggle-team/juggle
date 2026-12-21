@@ -54,6 +54,10 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         add(to: menu, "Group by Account", #selector(toggleGroups), symbol: "person.2").state = store.grouped ? .on : .off
         menu.addItem(.separator())
 
+        header(menu, "Show Sessions")
+        menu.addItem(HostedMenuItem.make(MenuReachPicker(store: store), height: MenuMetrics.reach))
+        menu.addItem(.separator())
+
         header(menu, "Sessions")
         add(to: menu, "Clear Finished Sessions", #selector(clearFinished), symbol: "checkmark.circle")
         add(to: menu, "Remove All Sessions…", store.sessions.isEmpty ? nil : #selector(clearAll), symbol: "trash")

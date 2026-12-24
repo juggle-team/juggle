@@ -11,6 +11,8 @@ struct HookPayload: Decodable {
     /// What kind of notification (hook event "Notification"): "permission_prompt", "idle_prompt", ...
     var notificationType: String?
     var transcriptPath: String?
+    /// Stop, on a Claude Code new enough: what Claude answered (its start helps name the session).
+    var lastAssistantMessage: String?
     /// Tool events (PreToolUse, PostToolUse, PermissionRequest): which tool, which call, and the few fields
     /// of its input the live line names (see `ToolInput`).
     var toolName: String?

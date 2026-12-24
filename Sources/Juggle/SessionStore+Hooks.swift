@@ -58,6 +58,7 @@ extension SessionStore {
                 s.status = .thinking
                 s.failed = false
             }
+            titles.heard(p.prompt ?? "", in: id)
             clearLive(id) // (a new turn: what the last one did or asked is over)
             history.rescanSoon()
         case "PreToolUse", "PostToolUse", "PostToolUseFailure":
@@ -111,6 +112,7 @@ extension SessionStore {
             }
             clearLive(id)
             history.rescanSoon() // Claude may have just named or renamed the session
+            refreshTitle(id, reply: p.lastAssistantMessage ?? "")
         case "StopFailure":
             // The turn ended on an error (for example the API refused the request).
             update(id, payload: p, headers: headers, now: now, note: Session.failedLabel) { s in

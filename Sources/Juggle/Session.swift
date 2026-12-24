@@ -43,6 +43,11 @@ struct Session: Identifiable, Equatable, Codable {
     let id: String
     var title: String
     var titleSource: TitleSource = .placeholder
+    /// What it is about now, as Juggle last named it (see `TitleRefresher`). Shown in place of `title`, which stays
+    /// what Claude's own windows and tabs say, since rows are matched to them by it.
+    var focusTitle: String?
+    /// The user named it (/rename): Juggle leaves the name alone. (Optional, for lists saved before this existed.)
+    var renamed: Bool?
     var cwd: String
     var appBundle: String
     var termProgram: String
@@ -125,7 +130,7 @@ struct Session: Identifiable, Equatable, Codable {
     var statusLabel: String { failed && status == .done ? failedWord : status.label }
 
     /// The title as it is shown: without the backticks Claude puts round names in it.
-    var shownTitle: String { title.replacingOccurrences(of: "`", with: "") }
+    var shownTitle: String { (focusTitle ?? title).replacingOccurrences(of: "`", with: "") }
 
     var kind: SessionKind {
         if sourceOverride == "Chrome" { return .web }
@@ -202,7 +207,7 @@ struct Session: Identifiable, Equatable, Codable {
     }
 
     func matches(_ words: [String]) -> Bool {
-        let haystack = [title, project, account, kind.label, sourceLabel, status.label]
+        let haystack = [title, focusTitle ?? "", project, account, kind.label, sourceLabel, status.label]
             .joined(separator: " ")
         return words.allSatisfy {
             haystack.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil

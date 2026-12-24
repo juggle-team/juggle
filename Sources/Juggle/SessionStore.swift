@@ -68,6 +68,8 @@ final class SessionStore: ObservableObject {
     var liveOnly = false
     /// What sessions ask and do right now, as their hooks and Codex's say (see `LiveBook`).
     let liveBook = LiveBook()
+    /// Renames sessions as their work moves on (see `refreshTitle`).
+    let titles = TitleRefresher()
     /// What's typed in the search box.
     @Published var query = "" {
         didSet { onChange?() }
@@ -368,7 +370,11 @@ final class SessionStore: ObservableObject {
             }
             if let i = list.firstIndex(where: { $0.id == f.id }) {
                 var s = list[i]
+                if f.renamed { s.focusTitle = nil }
+                s.renamed = f.renamed ? true : nil
                 if !f.title.isEmpty, f.titleSource.rawValue >= s.titleSource.rawValue {
+                    // A new name from Claude or the user is newer than ours.
+                    if s.titleSource == .claude, f.title != s.title { s.focusTitle = nil }
                     s.title = f.title
                     s.titleSource = f.titleSource
                 }
@@ -419,6 +425,7 @@ final class SessionStore: ObservableObject {
                     s.unseen = window.unseen
                 }
                 s.titleSource = f.titleSource
+                s.renamed = f.renamed ? true : nil
                 s.entrypoint = f.entrypoint
                 s.url = f.url
                 s.desktopKey = f.desktopKey

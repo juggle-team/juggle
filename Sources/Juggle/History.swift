@@ -5,6 +5,8 @@ struct ScannedSession {
     var id: String
     var title: String
     var titleSource: TitleSource
+    /// The user gave it its name (/rename).
+    var renamed = false
     var cwd: String = ""
     var entrypoint: String = ""
     var lastActivity: Date
@@ -170,7 +172,7 @@ final class HistoryScanner {
                     if info.entrypoint.lowercased().hasPrefix("sdk") || (info.title.isEmpty && !info.hasPrompt) { continue }
                     if let other = raws[id], other.session.lastActivity >= modified { continue }
                     var raw = Raw(session: ScannedSession(
-                        id: id, title: info.title, titleSource: info.titleSource, cwd: info.cwd,
+                        id: id, title: info.title, titleSource: info.titleSource, renamed: info.renamed, cwd: info.cwd,
                         entrypoint: info.entrypoint, lastActivity: modified, configDir: dir
                     ))
                     raw.accountID = info.accountID
@@ -223,6 +225,8 @@ final class HistoryScanner {
                             if !title.isEmpty {
                                 raw.session.title = title
                                 raw.session.titleSource = .claude
+                                // (The app writes its own names as custom ones too: they can't be told apart.)
+                                raw.session.renamed = false
                             } else if raw.session.title.isEmpty {
                                 raw.session.title = isCowork ? "Cowork session" : ""
                             }
@@ -347,6 +351,8 @@ final class HistoryScanner {
 struct TranscriptInfo {
     var title = ""
     var titleSource = TitleSource.placeholder
+    /// The title is the user's own (/rename).
+    var renamed = false
     var cwd = ""
     var entrypoint = ""
     var accountID = ""
@@ -403,6 +409,7 @@ struct TranscriptInfo {
         // The name the user gave it (/rename), else Claude's, else the first message until there is a name.
         if !customTitle.isEmpty {
             info.title = customTitle
+            info.renamed = true
             info.titleSource = .claude
         } else if !aiTitle.isEmpty {
             info.title = aiTitle

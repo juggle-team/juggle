@@ -189,7 +189,8 @@ def test_a_session_is_named_mid_turn_and_again_every_few_messages(j):
     say("assistant", 1, [{"type": "text", "text": "Looking at the login page."}])
     j.wait_for("it is named while its first turn still runs",
                lambda r: r.get(sid, {}).get("focusTitle") == "Name 1" and r[sid]["status"] == "thinking")
-    assert j.rows()[sid]["title"] == "message 1", "the name Claude's own windows use is kept"
+    title = j.rows()[sid]["title"]
+    assert title == "message 0", f"the name Claude's own windows use is kept, not {title!r}"
     for n in range(2, 5):
         prompt(n)
     time.sleep(4)

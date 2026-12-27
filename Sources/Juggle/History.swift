@@ -7,6 +7,8 @@ struct ScannedSession {
     var titleSource: TitleSource
     /// The user gave it its name (/rename).
     var renamed = false
+    /// Its latest messages, to name it by (see `TitleRefresher`).
+    var talk = Talk()
     var cwd: String = ""
     var entrypoint: String = ""
     var lastActivity: Date
@@ -165,14 +167,14 @@ final class HistoryScanner {
                     if let cached = transcripts[file.path], cached.modified == modified {
                         info = cached.info
                     } else {
-                        info = TranscriptInfo.read(file)
+                        info = TranscriptInfo.read(file, before: transcripts[file.path]?.info.talk ?? Talk())
                         transcripts[file.path] = (modified, info)
                     }
                     // Not sessions someone sat in: scripted runs (claude -p, the SDKs) and empty files.
                     if info.entrypoint.lowercased().hasPrefix("sdk") || (info.title.isEmpty && !info.hasPrompt) { continue }
                     if let other = raws[id], other.session.lastActivity >= modified { continue }
                     var raw = Raw(session: ScannedSession(
-                        id: id, title: info.title, titleSource: info.titleSource, renamed: info.renamed, cwd: info.cwd,
+                        id: id, title: info.title, titleSource: info.titleSource, renamed: info.renamed, talk: info.talk, cwd: info.cwd,
                         entrypoint: info.entrypoint, lastActivity: modified, configDir: dir
                     ))
                     raw.accountID = info.accountID
@@ -353,6 +355,8 @@ struct TranscriptInfo {
     var titleSource = TitleSource.placeholder
     /// The title is the user's own (/rename).
     var renamed = false
+    /// The latest messages.
+    var talk = Talk()
     var cwd = ""
     var entrypoint = ""
     var accountID = ""
@@ -362,8 +366,11 @@ struct TranscriptInfo {
 
     /// Reads the first 128 KB and the last 512 KB of the transcript: enough for the session's folder and
     /// account (written at the start) and for its title (Claude rewrites it as the session goes on).
-    static func read(_ url: URL) -> TranscriptInfo {
+    /// `before`: the messages the last look found (a long turn can push them out of the part that is read).
+    static func read(_ url: URL, before: Talk = Talk()) -> TranscriptInfo {
         var info = TranscriptInfo()
+        info.talk = before
+        var lastReply: Substring?
         guard let handle = try? FileHandle(forReadingFrom: url) else { return info }
         defer { try? handle.close() }
         let size = (try? handle.seekToEnd()) ?? 0
@@ -375,10 +382,13 @@ struct TranscriptInfo {
                   let data = try? handle.read(upToCount: Int(count)) else { return }
             // A cut-off first or last line simply fails to parse and is skipped.
             for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
+                let isUser = line.contains("\"type\":\"user\"")
+                if !isUser, line.contains("\"type\":\"assistant\""), line.contains("\"type\":\"text\""),
+                   !line.contains("\"isSidechain\":true") { lastReply = line }
                 let wanted = line.contains("-title\"") || line.contains("\"session-owner\"")
                     || line.contains("\"last-prompt\"")
                     || (info.cwd.isEmpty && line.contains("\"cwd\""))
-                    || (firstPrompt.isEmpty && line.contains("\"type\":\"user\""))
+                    || (isUser && (firstPrompt.isEmpty || !line.contains("\"tool_result\"")))
                 guard wanted, let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
                 else { continue }
                 switch object["type"] as? String {
@@ -389,9 +399,12 @@ struct TranscriptInfo {
                     info.accountID = object["accountUuid"] as? String ?? info.accountID
                     info.orgID = object["organizationUuid"] as? String ?? info.orgID
                 case "user":
-                    if firstPrompt.isEmpty, object["isMeta"] as? Bool != true, object["isSidechain"] as? Bool != true,
-                       let text = promptText(object["message"]) {
-                        firstPrompt = text
+                    if object["isMeta"] as? Bool != true, object["isSidechain"] as? Bool != true,
+                       let text = Self.text(of: object["message"]) {
+                        if firstPrompt.isEmpty { firstPrompt = text }
+                        if object["isCompactSummary"] as? Bool != true, !text.hasPrefix("[Request interrupted") {
+                            info.talk.add(id: object["uuid"] as? String ?? "", at: object["timestamp"] as? String ?? "", text)
+                        }
                     }
                 default: break
                 }
@@ -403,6 +416,11 @@ struct TranscriptInfo {
         if size > headSize {
             let count = min(size - headSize, tailSize)
             take(from: size - count, count: count)
+        }
+
+        if let lastReply, let object = try? JSONSerialization.jsonObject(with: Data(lastReply.utf8)) as? [String: Any],
+           let text = Self.text(of: object["message"]) {
+            info.talk.reply = String(text.prefix(Talk.replyLength))
         }
 
         info.hasPrompt = !firstPrompt.isEmpty || !lastPrompt.isEmpty
@@ -421,14 +439,15 @@ struct TranscriptInfo {
         return info
     }
 
-    /// The text the user typed, or nil for lines that aren't a typed message (tool results, command output).
-    private static func promptText(_ message: Any?) -> String? {
+    /// The text the user typed (or Claude wrote), or nil for lines that hold none (tool results, command output).
+    private static func text(of message: Any?) -> String? {
         guard let message = message as? [String: Any] else { return nil }
         var text: String?
         if let content = message["content"] as? String {
             text = content
         } else if let parts = message["content"] as? [[String: Any]] {
-            text = parts.first { $0["type"] as? String == "text" }?["text"] as? String
+            text = parts.lazy.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }
+                .first { !$0.hasPrefix("<") }
         }
         guard let clean = text?.trimmingCharacters(in: .whitespacesAndNewlines), !clean.isEmpty,
               !clean.hasPrefix("<") else { return nil }

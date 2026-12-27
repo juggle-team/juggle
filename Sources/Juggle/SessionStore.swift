@@ -68,7 +68,7 @@ final class SessionStore: ObservableObject {
     var liveOnly = false
     /// What sessions ask and do right now, as their hooks and Codex's say (see `LiveBook`).
     let liveBook = LiveBook()
-    /// Renames sessions as their work moves on (see `refreshTitle`).
+    /// Renames sessions as their work moves on (see `refreshTitles`).
     let titles = TitleRefresher()
     /// What's typed in the search box.
     @Published var query = "" {
@@ -232,6 +232,7 @@ final class SessionStore: ObservableObject {
             self.watchProfileFolders()
             self.merge(found, atLaunch: !self.scannedOnce)
             self.scannedOnce = true
+            self.refreshTitles(found)
             // (Every running session listed has its exit watched, however it came to be listed: a session
             // file read half-written by the folder watch can be read whole by this look.)
             self.watchExits()

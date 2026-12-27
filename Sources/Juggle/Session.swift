@@ -46,6 +46,8 @@ struct Session: Identifiable, Equatable, Codable {
     /// What it is about now, as Juggle last named it (see `TitleRefresher`). Shown in place of `title`, which stays
     /// what Claude's own windows and tabs say, since rows are matched to them by it.
     var focusTitle: String?
+    /// The user's latest message when its name was last looked at.
+    var namedAt: String?
     /// The user named it (/rename): Juggle leaves the name alone. (Optional, for lists saved before this existed.)
     var renamed: Bool?
     var cwd: String

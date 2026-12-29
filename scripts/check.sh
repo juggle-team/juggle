@@ -35,7 +35,6 @@ unit() {
 }
 
 e2e() {
-  JUGGLE_SHOTS=1 swift test --filter ProjectListTests/testPicture
   echo "== End-to-end tests"
   swift build -c release
   python3 scripts/e2e.py .build/release/Juggle

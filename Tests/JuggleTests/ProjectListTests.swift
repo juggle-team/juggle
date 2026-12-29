@@ -89,6 +89,5 @@ final class ProjectListTests: XCTestCase {
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("juggle-projects.png")
         try data.write(to: out)
         print("Picture: \(out.path)")
-        print("PICTURE64 " + data.base64EncodedString())
     }
 }

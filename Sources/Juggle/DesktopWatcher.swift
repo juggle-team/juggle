@@ -52,6 +52,9 @@ final class DesktopWatcher {
     /// Per copy: how many of its windows had no page at the reading before.
     private var weblessBefore: [pid_t: Int] = [:]
     private var readAgain = false
+    /// Projects and threads each copy's windows told of (see `ProjectRow`), and those the last reading missed.
+    private var projectsTold: [pid_t: Set<String>] = [:]
+    private var projectsMissed: Set<String> = []
     private var enabled = false
     private var permissionWait: Timer?
 
@@ -214,6 +217,7 @@ final class DesktopWatcher {
         // That copy quit: its windows show nothing any more.
         shownBy[pid] = nil
         codeListBy[pid] = nil
+        projectsTold[pid] = nil
         reportShown()
     }
 
@@ -243,7 +247,8 @@ final class DesktopWatcher {
     /// those in the conversation; with the sidebar closed or still loading, only those.)
     static func codeList(url: String?, title: String, links: [String]) -> [String]? {
         guard let url, let path = URLComponents(string: url)?.path,
-              path.hasPrefix("/epitaxy") || path.hasPrefix("/code") else { return nil }
+              path.hasPrefix("/epitaxy") || path.hasPrefix("/code"),
+              ProjectRow.project(in: url) == nil else { return nil } // (a project's page can have the chats' sidebar)
         let shown = sessionTitle(title)
         guard !shown.isEmpty, links.contains(where: { matches($0, title: shown) }) else { return nil }
         return links
@@ -360,6 +365,8 @@ final class DesktopWatcher {
         let stop: Bool
         let approval: Bool
         let links: [String]
+        /// Those to projects and their threads.
+        let projects: [ProjectLink]
         /// It is its app's focused window.
         let focused: Bool
     }
@@ -419,6 +426,13 @@ final class DesktopWatcher {
             shownBy[pid] = now
         }
         var anyThinking = false
+        var projectsFound: [pid_t: Set<String>] = [:]
+        for r in readings where attached[r.pid] != nil {
+            let (told, working) = applyProjects(r)
+            projectsFound[r.pid, default: []].formUnion(told)
+            if working { anyThinking = true }
+        }
+        if dropMissedProjects(found: projectsFound, windowCounts: windowCounts) { anyThinking = true }
         // (A copy of the app that went away while it was being read has nothing to say any more.)
         for r in readings where attached[r.pid] != nil {
             if apply(r) == .thinking { anyThinking = true }
@@ -462,6 +476,8 @@ final class DesktopWatcher {
         var approval = false
         var visited = 0
         var links: [String] = []
+        var projects: [ProjectLink] = []
+        var group = ""
 
         func walk(_ el: AXUIElement, depth: Int) {
             if visited > 6000 || depth > 60 { return }
@@ -490,7 +506,12 @@ final class DesktopWatcher {
             // Sidebar entries are links whose label is "<session title> <status words>", e.g. "Awaiting input".
             if role == "AXLink", let label = string(el, kAXDescriptionAttribute) ?? string(el, kAXTitleAttribute) {
                 links.append(label)
+                if let address = url(el), ProjectRow.project(in: address) != nil {
+                    projects.append(ProjectLink(url: address, label: label, title: firstText(in: el) ?? "", group: group))
+                }
             }
+            // The Threads panel lists a project's threads under how they stand.
+            if role == "AXHeading" { group = string(el, kAXTitleAttribute).flatMap { ProjectRow.isGroup($0) ? $0 : nil } ?? "" }
             for child in children(el) { walk(child, depth: depth + 1) }
         }
         walk(window, depth: 0)
@@ -498,7 +519,63 @@ final class DesktopWatcher {
         guard let web = webArea else { return nil }
         let rawTitle = string(web, kAXTitleAttribute) ?? string(window, kAXTitleAttribute) ?? ""
         return Reading(pid: pid, window: window, url: url(web), title: rawTitle, stop: stop, approval: approval,
-                       links: links, focused: focused)
+                       links: links, projects: projects, focused: focused)
+    }
+
+    /// The first words inside an element.
+    private func firstText(in el: AXUIElement, depth: Int = 0) -> String? {
+        if string(el, kAXRoleAttribute) == kAXStaticTextRole { return string(el, kAXValueAttribute) }
+        guard depth < 6 else { return nil }
+        return children(el).lazy.compactMap { self.firstText(in: $0, depth: depth + 1) }.first
+    }
+
+    /// Takes in the projects and threads a window tells of (the project it shows is `apply`'s). One is listed
+    /// once it works or asks; from then on its row follows it. Returns all it tells of, and whether any is at work.
+    private func applyProjects(_ r: Reading) -> (told: Set<String>, working: Bool) {
+        let open = r.url.flatMap(ProjectRow.project(in:)).map { "code-\($0)" }
+        let openThread = r.url.flatMap(ProjectRow.thread(in:)).map { "code-\($0)" }
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == r.pid && r.focused
+        // (The project it shows is told of by its own buttons, even with the sidebar closed.)
+        var told = Set([open].compactMap { $0 }.map { "desktop-\($0)" })
+        var working = false
+        for row in ProjectRow.rows(from: r.projects) {
+            let id = "desktop-\(row.id)"
+            told.insert(id)
+            if row.status == .thinking { working = true }
+            if row.id == open { continue }
+            guard row.status != .done || store?.sessions.contains(where: { $0.id == id }) == true else { continue }
+            lastSeen[id] = (r.pid, r.window)
+            let seen = front && row.id == openThread
+            let key = "\(row.status)|\(row.title)|\(seen)"
+            guard lastKeys[row.id] != key || (seen && store?.isUnseen(desktopID: id) == true) else { continue }
+            lastKeys[row.id] = key
+            store?.applyExternal(id: id, status: row.status, title: row.title, url: row.link, source: "Claude app",
+                                 dataDir: attached[r.pid]?.dataDir ?? "", account: accountOfCopy[r.pid], seen: seen)
+        }
+        return (told, working)
+    }
+
+    /// A project or thread that was at work and that two readings in a row say nothing of (its project's page was
+    /// left, or the sidebar closed): there is no telling how it goes on, so its row leaves until it is seen again.
+    /// True while one is waited for.
+    private func dropMissedProjects(found: [pid_t: Set<String>], windowCounts: [pid_t: Int]) -> Bool {
+        var missed = Set<String>()
+        for pid in windowCounts.keys where attached[pid] != nil {
+            let now = found[pid] ?? []
+            // (A finished one's row stays, told of or not.)
+            let gone = (projectsTold[pid] ?? []).subtracting(now).filter { id in
+                store?.sessions.contains { $0.id == id && $0.status != .done } == true
+            }
+            missed.formUnion(gone)
+            projectsTold[pid] = now.union(gone.subtracting(projectsMissed))
+        }
+        let leaving = missed.intersection(projectsMissed)
+        projectsMissed = missed.subtracting(leaving)
+        if !leaving.isEmpty {
+            for id in leaving { lastKeys[String(id.dropFirst("desktop-".count))] = nil }
+            store?.removeAll { leaving.contains($0.id) }
+        }
+        return !projectsMissed.isEmpty
     }
 
     /// Takes one window's reading into the list. On the main thread.
@@ -518,6 +595,12 @@ final class DesktopWatcher {
                 if rest.range(of: "Awaiting input", options: .caseInsensitive) != nil { approval = true }
                 if rest.range(of: #"\b(Running|Working|Thinking|In progress)\b"#, options: [.regularExpression, .caseInsensitive]) != nil { stop = true }
             }
+        }
+
+        // A project is at work, too, when the sidebar says so (a thread of it can be, with its chat at rest).
+        if let row = ProjectRow.rows(from: r.projects).first(where: { $0.id == chatID }) {
+            if row.status == .waiting { approval = true }
+            if row.status == .thinking { stop = true }
         }
 
         // A question or approval waiting for you wins over "thinking".
@@ -563,6 +646,8 @@ final class DesktopWatcher {
         if let part = path.split(separator: "/").first(where: { $0.hasPrefix("session_") }), part.allSatisfy(isID) {
             return ("code-\(part)", "claude://claude.ai\(path)")
         }
+        // A project of Claude Code: its own chat.
+        if let project = ProjectRow.project(in: url) { return ("code-\(project)", ProjectRow.link(project: project)) }
         if path.hasPrefix("/code") {
             guard let last = path.split(separator: "/").last, last != "code", last.allSatisfy(isID) else { return nil }
             return ("code-\(last)", "claude://claude.ai\(path)")

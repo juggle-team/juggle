@@ -748,8 +748,9 @@ final class SessionStore: ObservableObject {
         if id.hasPrefix(prefix) {
             let raw = String(id.dropFirst(prefix.count))
             let match = sessions.firstIndex { $0.id == raw || raw.hasSuffix($0.id) || $0.desktopKey == id }
-                ?? sessions.firstIndex {
-                    $0.kind == .desktop && !$0.id.hasPrefix("desktop-") && !title.isEmpty && $0.title == title
+                ?? sessions.firstIndex { // (never a project or a thread: a session can have the same name)
+                    !raw.hasPrefix("chan_") && !raw.hasPrefix("cmsg_")
+                        && $0.kind == .desktop && !$0.id.hasPrefix("desktop-") && !title.isEmpty && $0.title == title
                         && ($0.dataDir.isEmpty || dataDir.isEmpty || $0.dataDir == dataDir)
                 }
             if let i = match {

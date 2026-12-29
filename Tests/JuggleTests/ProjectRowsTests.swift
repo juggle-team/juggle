@@ -29,6 +29,14 @@ final class ProjectRowsTests: XCTestCase {
         XCTAssertEqual(rows[0].link, "claude://claude.ai/epitaxy/project/chan_01Abc?thread=cmsg_a")
     }
 
+    /// A click on a thread's row reads both from the row's own link.
+    func testAThreadsLinkTellsItsProjectAndThread() {
+        let link = ProjectRow.link(project: "chan_01Abc", thread: "cmsg_a")
+        XCTAssertEqual(ProjectRow.project(in: link), "chan_01Abc")
+        XCTAssertEqual(ProjectRow.thread(in: link), "cmsg_a")
+        XCTAssertNil(ProjectRow.thread(in: ProjectRow.link(project: "chan_01Abc")))
+    }
+
     func testLinksIntoAProjectAreNotTheProject() {
         XCTAssertTrue(ProjectRow.rows(from: [
             ProjectLink(url: project + "?overviewTab=library", label: "View all", title: "View all"),

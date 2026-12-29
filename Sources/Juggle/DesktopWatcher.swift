@@ -55,6 +55,8 @@ final class DesktopWatcher {
     /// Projects and threads each copy's windows told of (see `ProjectRow`), and those the last reading missed.
     private var projectsTold: [pid_t: Set<String>] = [:]
     private var projectsMissed: Set<String> = []
+    /// Counts the clicks that open something: a newer one ends the wait of the one before.
+    private var opening = 0
     private var enabled = false
     private var permissionWait: Timer?
 
@@ -312,6 +314,62 @@ final class DesktopWatcher {
         AXUIElementPerformAction(seen.window, kAXRaiseAction as CFString)
         app.activate(options: [])
         return true
+    }
+
+    /// Opens a thread in its project's page, as a click on it there does, once a window shows that page
+    /// (it can take a few seconds to load). Gives up after about ten seconds: the project stays open.
+    func openThread(_ thread: String, of project: String, title: String, copy: pid_t?) {
+        opening += 1
+        tryThread(thread, of: project, title: title, copy: copy, click: opening, tries: 0)
+    }
+
+    private func tryThread(_ thread: String, of project: String, title: String, copy: pid_t?, click: Int, tries: Int) {
+        guard enabled, click == opening else { return }
+        guard tries < 20 else {
+            NSLog("Juggle: the project opened, but its thread wasn't found in the page")
+            return
+        }
+        let apps = attached.filter { copy == nil || attached[copy ?? 0] == nil || $0.key == copy }.map(\.value.element)
+        reader.async { [weak self] in
+            guard let self else { return }
+            let done = apps.contains { app in
+                self.windows(of: app).contains { self.press(thread: thread, of: project, title: title, in: $0, tries: tries) }
+            }
+            guard !done else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                self.tryThread(thread, of: project, title: title, copy: copy, click: click, tries: tries + 1)
+            }
+        }
+    }
+
+    /// True once this window shows the thread, or was told to.
+    private func press(thread: String, of project: String, title: String, in window: AXUIElement, tries: Int) -> Bool {
+        guard let web = findWebArea(window), let address = url(web), ProjectRow.project(in: address) == project else { return false }
+        if ProjectRow.thread(in: address) == thread { return true }
+        var link: AXUIElement?
+        var card: AXUIElement?
+        var folded: [AXUIElement] = []
+        var visited = 0
+        func walk(_ el: AXUIElement, depth: Int, heading: Bool) {
+            if link != nil || visited > 6000 || depth > 60 { return }
+            visited += 1
+            let role = string(el, kAXRoleAttribute)
+            if role == "AXLink", let to = url(el), ProjectRow.thread(in: to) == thread { link = el; return }
+            if role == kAXButtonRole, let label = string(el, kAXTitleAttribute) {
+                if heading, ProjectRow.isGroup(label), value(el, kAXExpandedAttribute) as? Bool == false { folded.append(el) }
+                // In the project's chat, a thread's card begins with its title.
+                if !title.isEmpty, label.hasPrefix(title + " ") { card = el }
+            }
+            for child in children(el) { walk(child, depth: depth + 1, heading: heading || role == "AXHeading") }
+        }
+        walk(web, depth: 0, heading: false)
+        // The list may still be loading: its other places are tried only after a moment.
+        if let target = link ?? (tries >= 4 ? card : nil) {
+            return AXUIElementPerformAction(target, kAXPressAction as CFString) == .success
+        }
+        // The thread can be in a part of the list that is folded ("Resolved").
+        if tries == 6 { for part in folded { AXUIElementPerformAction(part, kAXPressAction as CFString) } }
+        return false
     }
 
     private func findWebArea(_ root: AXUIElement) -> AXUIElement? {

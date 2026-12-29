@@ -20,6 +20,15 @@ extension SessionStore {
             // In the Claude desktop app: bring forward the window showing it (right copy of the app, right
             // account); if that window moved on and there's a single copy, its link reopens it.
             let key = s.desktopKey.isEmpty ? s.id : s.desktopKey
+            if let project = ProjectRow.project(in: s.url), let thread = ProjectRow.thread(in: s.url) {
+                // The app opens a thread's link on its project only: the thread is then chosen in the page.
+                let copy = desktopWatcher?.copy(showing: key)
+                if desktopWatcher?.focus(sessionID: "desktop-code-\(project)") != true {
+                    openDesktopLink(s.url, dataDir: s.dataDir, copy: copy)
+                }
+                desktopWatcher?.openThread(thread, of: project, title: s.title, copy: copy)
+                return
+            }
             if desktopWatcher?.focus(sessionID: key) == true { return }
             // The window moved on: open it again in the copy that showed it (copies can share a data folder).
             openDesktopLink(s.url, dataDir: s.dataDir, copy: desktopWatcher?.copy(showing: key))

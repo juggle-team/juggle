@@ -61,6 +61,7 @@ final class ProjectListTests: XCTestCase {
 
     /// Closed and working, open, finished; to look at: `JUGGLE_SHOTS=1 swift test --filter ProjectListTests`.
     @MainActor func testPicture() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["JUGGLE_SHOTS"] == "1", "set JUGGLE_SHOTS=1 to draw the picture")
         var finished = Self.busy
         finished.status = .done
         let columns: [([Session], Set<String>)] = [

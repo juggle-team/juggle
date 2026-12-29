@@ -57,6 +57,12 @@ async function instanceID() {
   return made;
 }
 
+// The Code session an address shows: /code/session_…, or further down the path (inside a project).
+function codeSession(path) {
+  const m = path.match(/^\/code\/(?:[^/]+\/)*(session_[A-Za-z0-9]+)/);
+  return m ? m[1] : null;
+}
+
 async function postOpen() {
   // (When the tabs were read: a report that arrives after a newer one is old news.)
   const takenAt = Date.now();
@@ -68,8 +74,8 @@ async function postOpen() {
     try { path = new URL(tab.url || "").pathname; } catch (e) { continue; }
     const chat = path.match(/^\/chat\/([0-9a-z-]{8,})/i);
     if (chat) chats.add(chat[1]);
-    const session = path.match(/^\/code\/(session_[A-Za-z0-9]+)/);
-    if (session) code.add(session[1]);
+    const session = codeSession(path);
+    if (session) code.add(session);
   }
   post({ hook_event_name: "ExternalOpen", source: "Chrome", chats: [...chats], code: [...code],
          instance: await instanceID(), taken_at: takenAt, extension_version: chrome.runtime.getManifest().version });
@@ -159,11 +165,43 @@ async function seenSession() {
     const win = await chrome.windows.getLastFocused({ populate: true });
     if (!win || !win.focused) return null;
     const tab = (win.tabs || []).find((t) => t.active);
-    const m = tab && tab.url && tab.url.match(/^https:\/\/claude\.ai\/code\/(session_[0-9A-Za-z]+)/);
-    return m ? m[1] : null;
+    const url = tab && tab.url ? new URL(tab.url) : null;
+    return url && url.origin === "https://claude.ai" ? codeSession(url.pathname) : null;
   } catch (e) {
     return null;
   }
+}
+
+// The account's Code sessions, page after page: a project's threads alone can fill the first. It stops at a
+// page with nothing recent on it. `complete`: that was all of them.
+const CODE_PAGES = 10;
+async function codeSessions(since) {
+  const found = new Map();
+  let cursor = "";
+  for (let page = 0; page < CODE_PAGES; page++) {
+    let answer;
+    try {
+      answer = await claudeJSON("/v1/code/sessions?statuses=active&statuses=paused&statuses=failed&limit=50"
+        + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""), { "anthropic-version": "2023-06-01" });
+    } catch (e) {
+      if (page === 0) throw e;
+      break; // (what the pages before it said still holds)
+    }
+    // (An answer without its list says nothing: posting an empty one would take every session away.)
+    if (!answer || !Array.isArray(answer.data)) {
+      if (page === 0) return null;
+      break;
+    }
+    for (const s of answer.data) if (s && typeof s.id === "string" && s.id.startsWith("cse_")) found.set(s.id, s);
+    const next = answer.next_cursor;
+    if (!next || next === cursor) {
+      return { all: [...found.values()], complete: !next && !answer.has_more && (page > 0 || answer.data.length < 50) };
+    }
+    cursor = next;
+    // (A page can be empty with more to come.)
+    if (answer.data.length && !answer.data.some((s) => s && Date.parse(s.last_event_at || s.updated_at || s.created_at) > since)) break;
+  }
+  return { all: [...found.values()], complete: false };
 }
 
 async function pollCode() {
@@ -171,18 +209,16 @@ async function pollCode() {
   polling = true;
   lastPoll = Date.now();
   try {
-    const answer = await claudeJSON("/v1/code/sessions?statuses=active&statuses=paused&statuses=failed&limit=50",
-      { "anthropic-version": "2023-06-01" });
+    const since = Date.now() - CODE_RECENT_MS;
+    const listed = await codeSessions(since);
     if (!codeAccount) {
       try {
         const me = await claudeJSON("/api/account");
         codeAccount = me.email_address || (me.account && me.account.email_address) || "";
       } catch (e) { /* the account stays unnamed until a claude.ai tab names it */ }
     }
-    // (An answer without its list says nothing: posting an empty one would take every session away.)
-    if (!answer || !Array.isArray(answer.data)) return;
-    const since = Date.now() - CODE_RECENT_MS;
-    const all = answer.data.filter((s) => s && typeof s.id === "string" && s.id.startsWith("cse_"));
+    if (!listed) return;
+    const { all, complete } = listed;
     const sessions = all
       .map((s) => ({ s, at: s.last_event_at || s.updated_at || s.created_at }))
       .filter(({ at }) => at && Date.parse(at) > since)
@@ -197,7 +233,7 @@ async function pollCode() {
       extension_version: chrome.runtime.getManifest().version, sessions,
       // Every session claude.ai still has, of any age, and whether that was all of them: what is missing
       // from a whole list was deleted.
-      all_ids: all.map((s) => s.id.replace(/^cse_/, "session_")), complete: answer.data.length < 50 && !answer.has_more });
+      all_ids: all.map((s) => s.id.replace(/^cse_/, "session_")), complete });
   } catch (e) {
     // Signed out of claude.ai, or the address changed: nothing to list.
   } finally {

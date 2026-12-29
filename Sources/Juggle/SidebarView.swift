@@ -104,16 +104,22 @@ struct SessionList: View {
                             }
                             VStack(spacing: Metrics.rowSpacing) {
                                 ForEach(group.sessions) { session in
-                                    SessionRow(session: session, compact: compact, loose: !group.headed,
+                                    let part = store.part(of: session)
+                                    SessionRow(session: session, part: part, compact: compact,
+                                               loose: !group.headed && part.kind != .thread,
                                                armed: controller.rowButtonsArmed, keyboard: keys.active,
                                                selected: keys.active && keys.selected == session.id,
                                                action: { go(to: session) },
                                                onPin: { store.togglePin(session.id) },
-                                               onClose: { store.remove(session.id) })
+                                               onClose: { store.remove(session.id) },
+                                               onFold: { store.toggleProject(session.id) })
                                     .equatable()
                                     .id(session.id) // (what the keyboard scrolls to)
                                     .transition(.collapse)
                                     .contextMenu {
+                                        if part.foldable {
+                                            Button(part.open ? "Hide Threads" : "Show Threads") { store.toggleProject(session.id) }
+                                        }
                                         Button(session.pinned ? "Unpin" : "Pin to Top") { store.togglePin(session.id) }
                                         Button("Remove from List") { store.remove(session.id) }
                                         Divider()

@@ -82,6 +82,11 @@ final class SessionStore: ObservableObject {
         }
     }
 
+    /// The projects whose threads the list shows. None until you open one, and none again when Juggle restarts.
+    @Published var openProjects: Set<String> = [] {
+        didSet { onChange?() }
+    }
+
     /// Whether the list is split into groups, one per place and account. Off unless asked for: one list.
     @Published var grouped = UserDefaults.standard.bool(forKey: "groupSessions") {
         didSet {
@@ -109,7 +114,7 @@ final class SessionStore: ObservableObject {
     }
 
     /// How many rows stand under no group header: the pinned ones, or, with no groups, all of them.
-    var looseCount: Int { grouped ? sessions.filter(\.pinned).count : sessions.count }
+    var looseCount: Int { allGroups.filter { !$0.headed }.reduce(0) { $0 + $1.sessions.count } }
 
     var onChange: (() -> Void)?
     /// Sessions a browser tab or the desktop app's window has reported on since Juggle started. Those two
@@ -282,54 +287,56 @@ final class SessionStore: ObservableObject {
 
     var waitingCount: Int { sessions.filter { $0.status == .waiting }.count }
     /// How many sessions are working right now.
-    var thinkingCount: Int { sessions.filter { $0.status == .thinking }.count }
+    var thinkingCount: Int { counted.filter { $0.status == .thinking }.count }
     /// Sessions that changed while the user wasn't in them.
-    var unseenCount: Int { sessions.filter(\.marked).count }
+    var unseenCount: Int { counted.filter(\.marked).count }
 
     /// The list as shown: filtered by the search box and, if asked for, grouped by where each session
     /// lives and its account.
     var groups: [SessionGroup] {
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
-        return runs(of: words.isEmpty ? sessions : sessions.filter { $0.matches(words) })
+        if words.isEmpty { return allGroups }
+        // (A search looks inside every project.)
+        let all = ProjectList.shown(sessions, open: Set(sessions.lazy.filter(\.isProject).map(\.id)))
+        return runs(of: all.filter { $0.matches(words) })
     }
 
     /// All the sessions in their groups, whatever is being searched for: what the list's height and its
     /// rows' places go by, so that they hold still while you type.
-    var allGroups: [SessionGroup] { runs(of: sessions) }
+    var allGroups: [SessionGroup] { runs(of: ProjectList.shown(sessions, open: openProjects)) }
 
     private func runs(of shown: [Session]) -> [SessionGroup] {
+        // (A thread is where its project is.)
+        let parents = ProjectList.parents(in: sessions)
         var result: [SessionGroup] = []
-        var current: [Session] = []
         for s in shown {
-            if let first = current.first, section(of: first) != section(of: s) {
-                result.append(SessionGroup(label: section(of: first), sessions: current))
-                current = []
+            let lead = parents[s.id].flatMap { id in sessions.first { $0.id == id } } ?? s
+            let label = section(of: lead)
+            if let last = result.last, last.label == label {
+                result[result.count - 1] = SessionGroup(label: label, sessions: last.sessions + [s])
+            } else {
+                result.append(SessionGroup(label: label, sessions: [s]))
             }
-            current.append(s)
         }
-        if let first = current.first { result.append(SessionGroup(label: section(of: first), sessions: current)) }
         return result
     }
 
     /// How many rows each group has room for (none when folded), whatever the search leaves of it.
     /// The rows under no header are not a group: see `looseCount`.
     var groupSizes: [Int] {
-        guard grouped else { return [] }
-        var sizes: [Int] = []
-        var last: String?
-        for s in sessions where !s.pinned {
-            let rows = isFolded(s.groupLabel) ? 0 : 1 // a search opens folded groups, and needs the room
-            if s.groupLabel == last { sizes[sizes.count - 1] += rows } else { sizes.append(rows) }
-            last = s.groupLabel
-        }
-        return sizes
+        // (A search opens folded groups, and needs the room.)
+        allGroups.filter(\.headed).map { isFolded($0.label) ? 0 : $0.sessions.count }
     }
 
     /// Pinned first. Then, if the list is in groups, those in a steady order (kind, then account).
-    /// Inside a group, or in the one list: needs you, running, then newest first.
+    /// Inside a group, or in the one list: needs you, running, then newest first. A project's threads follow it.
     func sorted(_ list: [Session]) -> [Session] {
         let grouped = grouped
-        return list.sorted { a, b in
+        let busy = ProjectList.busy(in: list)
+        func rank(_ s: Session) -> Int {
+            busy.contains(s.id) ? min(s.status.rank, SessionStatus.thinking.rank) : s.status.rank
+        }
+        return ProjectList.arranged(list.sorted { a, b in
             if a.pinned != b.pinned { return a.pinned }
             if grouped {
                 if a.kind != b.kind { return a.kind.rawValue < b.kind.rawValue }
@@ -338,10 +345,10 @@ final class SessionStore: ObservableObject {
                 if a.account != b.account { return a.account < b.account }
                 if a.groupName != b.groupName { return a.groupName < b.groupName }
             }
-            if a.status.rank != b.status.rank { return a.status.rank < b.status.rank }
+            if rank(a) != rank(b) { return rank(a) < rank(b) }
             if a.since != b.since { return a.since > b.since }
             return a.id < b.id
-        }
+        })
     }
 
     /// First line of the first prompt, trimmed to a short title (shown until Claude names the session).
@@ -472,7 +479,11 @@ final class SessionStore: ObservableObject {
     // MARK: - Actions
 
     /// Removes a row. It comes back only if the session has new activity.
-    func remove(_ id: String) { dismiss { $0.id == id } }
+    /// (A project goes with the threads under it.)
+    func remove(_ id: String) {
+        let parents = ProjectList.parents(in: sessions)
+        dismiss { $0.id == id || parents[$0.id] == id }
+    }
 
     func togglePin(_ id: String) {
         guard let i = sessions.firstIndex(where: { $0.id == id }) else { return }
@@ -791,6 +802,7 @@ final class SessionStore: ObservableObject {
                 s.account = account ?? self.accounts.byDataDir[dataDir] ?? s.account
             }
         }
+        if seen { markSeen(id) } // (a project's threads with it)
         // The same chat or Code session listed from claude.ai in Chrome ("web-<id>") is this row now.
         let web = "web-" + (id.hasPrefix(prefix) ? id.dropFirst(prefix.count) : id.dropFirst("desktop-".count))
         if sessions.contains(where: { $0.id == web }) { sessions.removeAll { $0.id == web } }
@@ -818,7 +830,8 @@ final class SessionStore: ObservableObject {
 
     /// Whether the session the desktop watcher knows by this id still carries its unseen mark.
     func isUnseen(desktopID id: String) -> Bool {
-        sessions.contains { $0.unseen && ($0.id == id || $0.desktopKey == id) }
+        let parents = ProjectList.parents(in: sessions)
+        return sessions.contains { $0.unseen && ($0.id == id || $0.desktopKey == id || parents[$0.id] == id) }
     }
 
     /// The desktop app copy that showed these sessions quit: nothing in it is running any more.

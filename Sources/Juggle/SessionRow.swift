@@ -3,6 +3,8 @@ import SwiftUI
 
 struct SessionRow: View, Equatable {
     let session: Session
+    /// A session, a project or a thread under one.
+    var part = RowPart()
     /// Only the icon will show (side strip, closed): no background, and the "unseen" dot on the icon.
     var compact = false
     /// Under no group header (pinned, or the list has no groups): the row says where the session lives.
@@ -18,6 +20,8 @@ struct SessionRow: View, Equatable {
     let action: () -> Void
     let onPin: () -> Void
     let onClose: () -> Void
+    /// Shows a project's threads, or puts them away.
+    var onFold: () -> Void = {}
     /// Folded away in its group: it shows nothing, its tooltip included.
     @Environment(\.rowsFolded) private var folded
     /// The pointer is on this row, as far as this row knows; see `hovering`.
@@ -56,11 +60,25 @@ struct SessionRow: View, Equatable {
     /// A row is drawn again only when what it shows changed (the list around it changes often: a
     /// working session reports many times a minute). The actions only ever act on `session`.
     static func == (a: SessionRow, b: SessionRow) -> Bool {
-        a.session == b.session && a.compact == b.compact && a.loose == b.loose && a.armed == b.armed
+        a.session == b.session && a.part == b.part && a.compact == b.compact && a.loose == b.loose && a.armed == b.armed
             && a.keyboard == b.keyboard && a.selected == b.selected && a.pointerShown == b.pointerShown
     }
 
+    /// How far a thread stands in from its project, and the size of its icon there.
+    private static let threadInset: CGFloat = 32
+    private static let threadSymbol: CGFloat = 24
+
+    private var icon: some View {
+        let thread = part.kind == .thread && !compact
+        return StatusDot(status: session.status, size: thread ? Self.threadSymbol : Metrics.symbol, unseen: session.unseen,
+                         failed: session.failed, lifted: (hovering || selected) && !compact, openAI: session.isOpenAI,
+                         project: part.kind == .project)
+            .padding(.leading, thread ? Self.threadInset : 0)
+    }
+
     var body: some View {
+        // The arrow has the end of a project's row to itself: the pin and the buttons stand before it.
+        let arrow: CGFloat = part.foldable ? ProjectArrow.width - Metrics.inner / 2 : 0
         let showButtons = hovering && armed
         let restMark: CGFloat = session.pinned ? Self.pinMark : 0
         // The return glyph of the selected row: in the pin's place, until the mouse brings the buttons.
@@ -68,8 +86,7 @@ struct SessionRow: View, Equatable {
         let cover: CGFloat = showButtons ? Self.buttons - restMark : returnMark ? max(Self.returnGlyph - restMark, 0) : 0
         Button(action: action) {
             HStack(spacing: Metrics.symbolGap) {
-                StatusDot(status: session.status, size: Metrics.symbol, unseen: session.unseen, failed: session.failed,
-                          lifted: (hovering || selected) && !compact, openAI: session.isOpenAI)
+                icon
                     .id(session.status) // restart the animation when the status changes
                     // A new state comes in over the old one instead of replacing it in one frame.
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
@@ -77,7 +94,7 @@ struct SessionRow: View, Equatable {
                     // as the count of unseen sessions says. (A session that needs you says so already.)
                     .modifier(UnseenMark(shown: session.marked))
                 // Under no group header, the row's own line says where the session lives.
-                SessionText(session: session, origin: loose ? session.originLabel : nil,
+                SessionText(session: session, part: part, origin: loose ? session.originLabel : nil,
                             width: Self.textWidth(pinned: session.pinned, returnMark: returnMark))
                     .help(loose ? session.groupLabel : "")
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -93,12 +110,12 @@ struct SessionRow: View, Equatable {
                         }
                     }
             }
-            .padding(.trailing, restMark)
+            .padding(.trailing, restMark + arrow)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         // (Closed to a strip its words are out of sight, not out of reach: the row still says them.)
-        .accessibilityLabel("\(session.spoken(word: session.statusLabel))\(session.marked ? ", changed since you last looked" : "")")
+        .accessibilityLabel(spoken)
         .accessibilityAddTraits(selected ? .isSelected : [])
         // One place at the end of the row. At rest: the pin of a pinned session. While the mouse is on
         // the row: the remove button and, in that same place, the pin button. All end on the list's
@@ -150,6 +167,12 @@ struct SessionRow: View, Equatable {
                 .opacity(showButtons ? 1 : 0) // only while the mouse is on the row
                 .allowsHitTesting(showButtons) // (otherwise a click there goes to the session, like the rest of the row)
             }
+            .padding(.trailing, arrow)
+        }
+        .overlay(alignment: .trailing) {
+            if part.foldable {
+                ProjectArrow(open: part.open, action: onFold).padding(.trailing, Self.overhang).besideIcons()
+            }
         }
         .padding(.horizontal, Metrics.inner)
         .frame(height: Metrics.row)
@@ -169,6 +192,7 @@ struct SessionRow: View, Equatable {
                     .allowsHitTesting(false)
             }
         }
+        .modifier(ProjectFrame(part: part, compact: compact))
         // The plate and the buttons come at once under the mouse, and leave gently after it.
         .animation(hovering ? nil : .easeOut(duration: 0.15), value: hovering)
         .animation(.easeOut(duration: 0.2), value: session.status)
@@ -183,6 +207,11 @@ struct SessionRow: View, Equatable {
         }
         .pointer(.pointingHand, menu: true)
         .help(folded ? "" : session.tooltip(origin: loose ? session.originLabel : nil))
+    }
+
+    private var spoken: String {
+        let word = part.kind == .project ? "project, \(session.statusLabel)" : session.statusLabel
+        return session.spoken(word: word) + (session.marked ? ", changed since you last looked" : "")
     }
 
     @ViewBuilder private var plate: some View {
@@ -205,6 +234,7 @@ struct SessionRow: View, Equatable {
 /// its project folder.
 struct SessionText: View {
     let session: Session
+    var part = RowPart()
     var extra: String?
     /// Where the session lives ("CLI · you@work.com"), for rows shown outside a group.
     var origin: String?
@@ -221,7 +251,9 @@ struct SessionText: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
             TimelineView(.periodic(from: .now, by: 30)) { ctx in
-                if let live = session.liveLine {
+                if part.kind == .project {
+                    projectLine(at: ctx.date)
+                } else if let live = session.liveLine {
                     LiveSecondLine(session: session, live: live, origin: origin, width: width)
                 } else {
                     // Where it lives comes before the project, which is left out when both do not fit.
@@ -234,6 +266,29 @@ struct SessionText: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(session.spoken(word: extra ?? session.statusLabel))\(session.marked ? ", changed since you last looked" : "")")
+    }
+
+    /// A project's second line: that it is one, and how its threads stand, or since when it is as it is.
+    private func projectLine(at date: Date) -> some View {
+        let grey = Ink.quiet.colour
+        var text = Text("Project").foregroundColor(grey)
+        func add(_ words: String, _ colour: Color, _ weight: Font.Weight = .regular) {
+            text = text + Text(" · ").foregroundColor(grey) + Text(words).foregroundColor(colour).fontWeight(weight)
+        }
+        if session.status == .waiting {
+            add(session.status.label, Ink.ask.colour, .semibold)
+        } else if part.working > 0 {
+            add("\(part.working) working", Ink.working.colour, .medium)
+        } else if session.status == .thinking {
+            add(session.status.label, Ink.working.colour, .medium)
+        }
+        if part.finished > 0 { add("\(part.finished) done", grey) }
+        if part.working == 0 { add(session.elapsed(at: date), grey) }
+        return text
+            .font(.system(size: 11))
+            .monospacedDigit()
+            .lineLimit(1)
+            .truncationMode(.tail)
     }
 
     /// The second line: what state it is in (in that state's colour; a finished session's icon says it

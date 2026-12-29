@@ -75,6 +75,8 @@ struct StatusDot: View {
     var lifted = false
     /// A ChatGPT or Codex session: while it works it shows OpenAI's knot, not Claude's spark.
     var openAI = false
+    /// A project: finished, it shows its folder.
+    var project = false
     @State private var animate = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.rowsFolded) private var folded
@@ -112,6 +114,8 @@ struct StatusDot: View {
                     .foregroundColor(.white)
                     .shadow(color: .black.opacity(0.2), radius: 0, x: 0, y: 1)
                     .offset(y: -0.5)
+            case .done where project:
+                ProjectTile(size: size, unseen: unseen, failed: failed, lifted: lifted)
             case .done:
                 // Quiet on purpose: most of a 24-hour list is finished sessions. One you have not seen
                 // yet is lit; one you have is dimmed.
@@ -145,7 +149,7 @@ struct Bead: View {
 }
 
 /// The plate under one of Juggle's own symbols (its mark, a card's sign). Square-cornered where the
-/// sessions' icons are round: circles are sessions, squares are Juggle.
+/// sessions' icons are round: circles are sessions, squares are Juggle (and a project's folder, see `ProjectTile`).
 struct Tile: View {
     /// Solid violet, lit from above: Juggle's own sign that something needs you.
     var filled = false

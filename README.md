@@ -106,7 +106,7 @@ All of it is in the [guide](docs/GUIDE.md).
 | Claude Code in a terminal, Cursor or VS Code (working / needs you / done, and what it asks or does) | Claude Code hooks, and the session files Claude Code keeps on your Mac | Automatic |
 | claude.ai in Chrome | A small Chrome extension | 3 clicks |
 | Claude desktop app: Code and Cowork sessions | The app's own records on your Mac | Automatic |
-| Claude desktop app: chats, live status of what's open (including cloud), and projects at work with their threads | macOS Accessibility (beta) | 1 switch |
+| Claude desktop app: chats, live status of what's open (including cloud), and projects at work, each as one row that opens to show its threads | macOS Accessibility (beta) | 1 switch |
 | ChatGPT desktop app: chats of the last 24 hours (or 3 or 7 days: **Show Sessions**) while it runs (working / done) | The app's own records on your Mac (`~/.codex` and its log) | Automatic |
 | Codex, from the app or the `codex` command (working / needs you / done, and what it is running) | The session files Codex keeps on your Mac (`~/.codex/sessions`), and a Codex hook for its approvals | Automatic; the hook is approved once in Codex (`/hooks`) |
 

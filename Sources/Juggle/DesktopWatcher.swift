@@ -320,32 +320,43 @@ final class DesktopWatcher {
     /// (it can take a few seconds to load). Gives up after about ten seconds: the project stays open.
     func openThread(_ thread: String, of project: String, title: String, copy: pid_t?) {
         opening += 1
-        tryThread(thread, of: project, title: title, copy: copy, click: opening, tries: 0)
+        tryThread(WantedThread(id: thread, project: project, title: title, copy: copy, click: opening), tries: 0)
     }
 
-    private func tryThread(_ thread: String, of project: String, title: String, copy: pid_t?, click: Int, tries: Int) {
-        guard enabled, click == opening else { return }
+    /// The thread a click asked for.
+    private struct WantedThread {
+        let id: String
+        let project: String
+        let title: String
+        /// The copy of the app that showed it, when known.
+        let copy: pid_t?
+        let click: Int
+    }
+
+    private func tryThread(_ wanted: WantedThread, tries: Int) {
+        guard enabled, wanted.click == opening else { return }
         guard tries < 20 else {
             NSLog("Juggle: the project opened, but its thread wasn't found in the page")
             return
         }
-        let apps = attached.filter { copy == nil || attached[copy ?? 0] == nil || $0.key == copy }.map(\.value.element)
+        let copy = wanted.copy.flatMap { attached[$0] }
+        let apps = copy.map { [$0.element] } ?? attached.values.map(\.element)
         reader.async { [weak self] in
             guard let self else { return }
             let done = apps.contains { app in
-                self.windows(of: app).contains { self.press(thread: thread, of: project, title: title, in: $0, tries: tries) }
+                self.windows(of: app).contains { self.press(wanted, in: $0, tries: tries) }
             }
             guard !done else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                self.tryThread(thread, of: project, title: title, copy: copy, click: click, tries: tries + 1)
+                self.tryThread(wanted, tries: tries + 1)
             }
         }
     }
 
     /// True once this window shows the thread, or was told to.
-    private func press(thread: String, of project: String, title: String, in window: AXUIElement, tries: Int) -> Bool {
-        guard let web = findWebArea(window), let address = url(web), ProjectRow.project(in: address) == project else { return false }
-        if ProjectRow.thread(in: address) == thread { return true }
+    private func press(_ wanted: WantedThread, in window: AXUIElement, tries: Int) -> Bool {
+        guard let web = findWebArea(window), let address = url(web), ProjectRow.project(in: address) == wanted.project else { return false }
+        if ProjectRow.thread(in: address) == wanted.id { return true }
         var link: AXUIElement?
         var card: AXUIElement?
         var folded: [AXUIElement] = []
@@ -354,11 +365,11 @@ final class DesktopWatcher {
             if link != nil || visited > 6000 || depth > 60 { return }
             visited += 1
             let role = string(el, kAXRoleAttribute)
-            if role == "AXLink", let to = url(el), ProjectRow.thread(in: to) == thread { link = el; return }
+            if role == "AXLink", let to = url(el), ProjectRow.thread(in: to) == wanted.id { link = el; return }
             if role == kAXButtonRole, let label = string(el, kAXTitleAttribute) {
                 if heading, ProjectRow.isGroup(label), value(el, kAXExpandedAttribute) as? Bool == false { folded.append(el) }
                 // In the project's chat, a thread's card begins with its title.
-                if !title.isEmpty, label.hasPrefix(title + " ") { card = el }
+                if !wanted.title.isEmpty, label.hasPrefix(wanted.title + " ") { card = el }
             }
             for child in children(el) { walk(child, depth: depth + 1, heading: heading || role == "AXHeading") }
         }

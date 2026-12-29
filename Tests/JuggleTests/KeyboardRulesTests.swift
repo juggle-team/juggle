@@ -27,6 +27,15 @@ final class KeyboardRulesTests: XCTestCase {
         XCTAssertEqual(KeyRules.rows(in: groups) { _ in false }.map(\.id), ["p", "a", "b", "c"])
     }
 
+    /// The Claude desktop app's group was headed "Desktop app": one folded back then is still folded.
+    func testAGroupFoldedUnderItsEarlierHeadingStaysFolded() {
+        var s = session("d", .done, account: "you@home.com")
+        s.sourceOverride = "Claude app"
+        XCTAssertEqual(s.groupLabel, "Claude · you@home.com")
+        XCTAssertEqual(SessionStore.renamedGroups(["Desktop app · you@home.com", "Desktop app", "CLI · you@work.com"]),
+                       ["Claude · you@home.com", "Claude", "CLI · you@work.com"])
+    }
+
     func testStartsOnTheFirstRowThatNeedsYou() {
         let rows = [session("p", .done), session("a", .thinking), session("b", .waiting), session("c", .waiting)]
         XCTAssertEqual(KeyRules.start(rows), "b")

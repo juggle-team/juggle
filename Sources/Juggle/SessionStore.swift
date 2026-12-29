@@ -73,11 +73,20 @@ final class SessionStore: ObservableObject {
         didSet { onChange?() }
     }
     /// Groups the user folded away (by their label). A folded group shows only its header.
-    @Published var folded: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "foldedGroups") ?? []) {
+    @Published var folded = SessionStore.renamedGroups(UserDefaults.standard.stringArray(forKey: "foldedGroups") ?? []) {
         didSet {
             UserDefaults.standard.set(Array(folded).sorted(), forKey: "foldedGroups")
             onChange?()
         }
+    }
+
+    /// Folded groups saved under the desktop app's earlier heading, "Desktop app", stay folded under today's.
+    static func renamedGroups(_ saved: [String]) -> Set<String> {
+        let old = "Desktop app"
+        return Set(saved.map { label in
+            guard label == old || label.hasPrefix(old + " · ") else { return label }
+            return SessionKind.desktop.label + label.dropFirst(old.count)
+        })
     }
 
     /// Whether the list is split into groups, one per place and account. Off unless asked for: one list.

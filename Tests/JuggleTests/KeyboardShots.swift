@@ -51,7 +51,7 @@ final class KeyboardShots: XCTestCase {
             session("c", "Deploy the preview build", .done, minutes: 9, cwd: "~/code/storefront", app: iterm, account: work,
                     unseen: true, failed: true),
         ]),
-        SessionGroup(label: "Desktop app · \(home)", sessions: [
+        SessionGroup(label: "Claude · \(home)", sessions: [
             session("d", "Plan a week in Lisbon", .done, minutes: 4, source: "Claude app", account: home, unseen: true),
         ]),
         SessionGroup(label: "Web · \(home)", sessions: [
@@ -72,7 +72,7 @@ final class KeyboardShots: XCTestCase {
             session("bill-2", "Billing emails: retry soft bounces", .thinking, minutes: 5, cwd: "~/code/mailer", app: iterm, account: work,
                     live: .doing("Reading", "Mailer.swift", file: true)),
         ]),
-        SessionGroup(label: "Desktop app · \(work)", sessions: [
+        SessionGroup(label: "Claude · \(work)", sessions: [
             session("bill-3", "Refund flow for billing v2", .done, minutes: 31, source: "Claude app", account: work),
         ]),
     ]

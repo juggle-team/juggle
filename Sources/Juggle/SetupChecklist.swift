@@ -48,7 +48,7 @@ struct SetupFacts {
         var appInstalled = true
         /// Juggle's Accessibility switch is on.
         var trusted = false
-        /// "Watch Claude Desktop Chats" is on.
+        /// "Watch Claude Chats" is on.
         var watching = false
         /// Open Settings was clicked and the switch is not on yet.
         var waitingForSwitch = false
@@ -151,19 +151,19 @@ enum SetupWording {
 
     static func desktopRow(_ facts: SetupFacts) -> SetupRow {
         let d = facts.desktop
-        var row = SetupRow(step: .desktop, state: .todo, symbol: "accessibility", title: "Claude desktop app", optional: true,
+        var row = SetupRow(step: .desktop, state: .todo, symbol: "accessibility", title: "Claude", optional: true,
                            detail: "Switch on Juggle under Accessibility", button: "Open Settings")
         if !d.appInstalled {
             row.state = .notApplicable
-            row.detail = "Claude desktop app not installed"
+            row.detail = "Claude not installed"
             row.button = nil
         } else if d.trusted && d.watching {
             row.state = .done
-            row.detail = "Watching the Claude app"
+            row.detail = "Watching Claude"
             row.button = nil
         } else if d.trusted {
-            // The switch is on, but watching the app is off (the menu's "Watch Claude Desktop Chats").
-            row.detail = "Not watching the Claude app yet"
+            // The switch is on, but watching the app is off (the menu's "Watch Claude Chats").
+            row.detail = "Not watching Claude yet"
             row.button = "Turn On"
         } else if d.waitingForSwitch {
             row.state = .working

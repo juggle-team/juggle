@@ -91,7 +91,8 @@ private struct MenuSketch: View {
             section("Sessions")
             item("Clear Finished Sessions", "checkmark.circle")
             item("Remove All Sessions…", "trash")
-            item("Watch Claude Desktop Chats (Beta)", "macwindow")
+            item("Watch Claude Chats (Beta)", "macwindow")
+            item("Watch Grok Bot & Muse (Beta)", "macwindow.on.rectangle")
             divider
             ForEach(end, id: \.title) { item($0.title, $0.symbol, shortcut: $0.shortcut, enabled: $0.enabled) }
         }

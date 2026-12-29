@@ -12,6 +12,12 @@ extension SessionStore {
         }
         let event = p.hookEventName ?? headers["x-hook-event"] ?? ""
         let now = Date()
+        if let chat = Config.trialChat, p.sessionId != chat { return }
+        if event == "CursorStatus" {
+            handleCursor(p, now: now)
+            return
+        }
+        if Config.trialChat != nil { return }
         if event.hasPrefix("External") { noteExtension(at: now) }
 
         if event == "ExternalList" {

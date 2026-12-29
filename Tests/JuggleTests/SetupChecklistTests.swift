@@ -122,11 +122,12 @@ final class SetupChecklistTests: XCTestCase {
         XCTAssertEqual(SetupWording.desktopRow(f).button, "Turn On")
         f.desktop.watching = true
         XCTAssertEqual(SetupWording.desktopRow(f).state, .done)
-        XCTAssertEqual(SetupWording.desktopRow(f).detail, "Watching the Claude app")
+        XCTAssertEqual(SetupWording.desktopRow(f).title, "Claude")
+        XCTAssertEqual(SetupWording.desktopRow(f).detail, "Watching Claude")
 
         f.desktop.appInstalled = false
         XCTAssertEqual(SetupWording.desktopRow(f).state, .notApplicable)
-        XCTAssertEqual(SetupWording.desktopRow(f).detail, "Claude desktop app not installed")
+        XCTAssertEqual(SetupWording.desktopRow(f).detail, "Claude not installed")
     }
 
     // MARK: - claude.ai in Chrome

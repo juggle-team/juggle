@@ -57,7 +57,7 @@ final class SessionStore: ObservableObject {
     static func admitted(_ list: [Session], before: [Session], restorable: Set<String>) -> [Session]? {
         let listed = Set(before.map(\.id))
         func keeps(_ s: Session) -> Bool {
-            listed.contains(s.id) || s.status != .done || s.pinned || restorable.contains(s.id)
+            listed.contains(s.id) || s.status == .thinking || s.status == .waiting || s.pinned || restorable.contains(s.id)
                 || (!s.desktopKey.isEmpty && (listed.contains(s.desktopKey) || restorable.contains(s.desktopKey)))
         }
         guard !list.allSatisfy(keeps) else { return nil }
@@ -73,15 +73,24 @@ final class SessionStore: ObservableObject {
         didSet { onChange?() }
     }
     /// Groups the user folded away (by their label). A folded group shows only its header.
-    @Published var folded: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "foldedGroups") ?? []) {
+    @Published var folded: Set<String> = Set((UserDefaults.standard.stringArray(forKey: "foldedGroups") ?? []).map {
+        if $0 == "Desktop app" || $0.hasPrefix("Desktop app · ") {
+            return SessionKind.desktop.label + $0.dropFirst("Desktop app".count)
+        }
+        return $0
+    }) {
         didSet {
             UserDefaults.standard.set(Array(folded).sorted(), forKey: "foldedGroups")
             onChange?()
         }
     }
 
-    /// Whether the list is split into groups, one per place and account. Off unless asked for: one list.
-    @Published var grouped = UserDefaults.standard.bool(forKey: "groupSessions") {
+    /// Group new installations by source and account. An explicit opt-out survives relaunches.
+    static func groupingPreference(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: "groupSessions") as? Bool ?? true
+    }
+
+    @Published var grouped = SessionStore.groupingPreference() {
         didSet {
             guard grouped != oldValue else { return }
             UserDefaults.standard.set(grouped, forKey: "groupSessions")
@@ -177,6 +186,27 @@ final class SessionStore: ObservableObject {
     var desktopWatcher: DesktopWatcher?
     private var chatGPTWatcher: ChatGPTWatcher?
     private var editorWatcher: EditorWatcher?
+    private(set) var agentWatcher: AgentWindowWatcher?
+    @Published var agentAccessMissing = false
+    @Published var watchAgents = UserDefaults.standard.bool(forKey: "watchAgentWindows") {
+        didSet {
+            guard watchAgents != oldValue else { return }
+            if !Config.isolated { UserDefaults.standard.set(watchAgents, forKey: "watchAgentWindows") }
+            if watchAgents {
+                startAgentWatcher()
+                AgentWindowWatcher.requestAccess()
+            } else {
+                agentWatcher = nil
+                agentAccessMissing = false
+                applyAgentWindows([])
+            }
+        }
+    }
+
+    private func startAgentWatcher() {
+        agentWatcher = AgentWindowWatcher(store: self)
+        agentWatcher?.start()
+    }
 
     /// A data folder two running copies of the desktop app share (so they share one login), until the user
     /// has acknowledged it. The list shows a card for it.
@@ -214,7 +244,12 @@ final class SessionStore: ObservableObject {
     }
 
     init() {
+        if Config.trialChat != nil || Config.agentsOnly {
+            if Config.agentsOnly, watchAgents { startAgentWatcher() }
+            return
+        }
         load()
+        if watchAgents, !Config.isolated { startAgentWatcher() }
         housekeeping = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             self?.tidy()
         }
@@ -863,7 +898,10 @@ final class SessionStore: ObservableObject {
         // Desktop app sessions are listed for a while after their last activity (`reach`, while their copy runs).
         let live = Set(liveSessions(in: HistoryScanner.configDirs()).map(\.id))
         let age = reach.age, shown = desktopShown
-        let stale = Set(list.lazy.filter { Self.pastReach($0, age: age, now: now, live: live, shown: shown) }.map(\.id))
+        let stale = Set(list.lazy.filter {
+            Self.pastReach($0, age: age, now: now, live: live, shown: shown)
+                || ($0.agentApp == .cursor && now.timeIntervalSince($0.lastUpdate) > age)
+        }.map(\.id))
         keepPins(of: list.filter { stale.contains($0.id) })
         list.removeAll { stale.contains($0.id) }
         dropGoneFromApp(&list)
@@ -878,7 +916,7 @@ final class SessionStore: ObservableObject {
             list[i].since = list[i].lastUpdate
         }
         // A Claude Code session reports every step. Hours of silence mean it ended without saying so.
-        for i in list.indices where list[i].kind != .web && list[i].status == .thinking
+        for i in list.indices where list[i].kind != .web && list[i].agentApp == nil && list[i].status == .thinking
             && now.timeIntervalSince(list[i].lastUpdate) > 3 * 3600 {
             list[i].status = .done
             list[i].since = list[i].lastUpdate

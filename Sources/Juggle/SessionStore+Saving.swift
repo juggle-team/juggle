@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 extension SessionStore {
     // MARK: - Remembering the list between restarts
@@ -38,7 +38,7 @@ extension SessionStore {
         Config.dataFolder.appendingPathComponent("state.json")
     }
 
-    func load() {
+    func load(cursorRunning: Bool = !NSRunningApplication.runningApplications(withBundleIdentifier: AgentApp.cursor.bundle).isEmpty) {
         guard let data = try? Data(contentsOf: Self.stateURL) else { return }
         guard let saved = try? JSONDecoder().decode(Saved.self, from: data) else {
             // Not readable at all: set it aside instead of saving a fresh list over it.
@@ -65,13 +65,28 @@ extension SessionStore {
             if !all[i].dataDir.isEmpty { all[i].dataDir = Profiles.real(all[i].dataDir) }
             if !all[i].configDir.isEmpty { all[i].configDir = Profiles.real(all[i].configDir) }
         }
-        var list = all.filter {
-            !$0.id.hasPrefix("chrome-") && (live.contains($0.id)
-                || inRunningCopy($0, copies) && now.timeIntervalSince($0.lastUpdate) < reach.age)
+        var list = all.filter { row in
+            // Cursor's hooks only report changes. An already-open chat won't
+            // announce itself again when Juggle, rather than Cursor, restarts.
+            if row.agentApp == .cursor {
+                return cursorRunning && row.cursorChatURL != nil && dismissed[row.id] == nil
+                    && now.timeIntervalSince(row.lastUpdate) < reach.age
+            }
+            return !row.id.hasPrefix("chrome-") && (live.contains(row.id)
+                || inRunningCopy(row, copies) && now.timeIntervalSince(row.lastUpdate) < reach.age)
         }
         for s in list where s.pinned { savedPins[Self.pinKey(s.id)] = nil }
-        // We can't know what kept running while Juggle was closed; a running session says so with its next step.
-        for i in list.indices where list[i].status == .thinking {
+        // Don't manufacture a completion for a Cursor chat. A stale active
+        // status is uncertain until a new event arrives; keep the row clickable.
+        for i in list.indices {
+            if list[i].agentApp == .cursor {
+                if [.thinking, .waiting].contains(list[i].status), now.timeIntervalSince(list[i].lastUpdate) > 120 {
+                    list[i].status = .unknown
+                    list[i].unseen = false
+                }
+                continue
+            }
+            guard list[i].status == .thinking else { continue }
             wereThinking.insert(list[i].id)
             list[i].status = .done
             list[i].since = list[i].lastUpdate

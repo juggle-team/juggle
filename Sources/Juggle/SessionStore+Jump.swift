@@ -12,6 +12,25 @@ extension SessionStore {
             list[i].unseen = false
             sessions = list
         }
+        if let agent = s.agentApp {
+            if let chat = s.cursorChatURL {
+                // Send the full conversation ID even when Cursor is already running.
+                run("/usr/bin/open", ["-b", agent.bundle, chat.absoluteString])
+                return
+            }
+            if agent != .cursor, agentAccessMissing {
+                AgentWindowWatcher.requestAccess()
+                return
+            }
+            // A native agent must never fall through to Claude's terminal resume.
+            if let app = NSRunningApplication.runningApplications(withBundleIdentifier: agent.bundle).first {
+                app.activate(options: [])
+                agentWatcher?.raise(s.id)
+            } else {
+                run("/usr/bin/open", ["-b", agent.bundle])
+            }
+            return
+        }
         if s.id.hasPrefix(ChatGPTWatcher.idPrefix) {
             openChatGPT(s.url)
             return

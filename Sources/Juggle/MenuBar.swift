@@ -61,8 +61,13 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         header(menu, "Sessions")
         add(to: menu, "Clear Finished Sessions", #selector(clearFinished), symbol: "checkmark.circle")
         add(to: menu, "Remove All Sessions…", store.sessions.isEmpty ? nil : #selector(clearAll), symbol: "trash")
-        add(to: menu, "Watch Claude Desktop Chats (Beta)", #selector(toggleDesktop), symbol: "macwindow")
+        add(to: menu, "Watch Claude Chats (Beta)", #selector(toggleDesktop), symbol: "macwindow")
             .state = store.watchDesktop ? .on : .off
+        add(to: menu, "Watch Grok Bot & Muse (Beta)", #selector(toggleAgents), symbol: "macwindow.on.rectangle")
+            .state = store.watchAgents ? .on : .off
+        if store.agentAccessMissing {
+            add(to: menu, "Allow Accessibility for Grok Bot & Muse…", #selector(allowAgents), symbol: "lock")
+        }
         menu.addItem(.separator())
         for entry in MenuEntries.end(updates: Updates.shared != nil) { add(to: menu, entry) }
     }
@@ -118,6 +123,8 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     @objc private func clearFinished() { store.clearDone() }
     @objc private func clearAll() { RemoveAllSessions.confirm(store) }
     @objc private func toggleDesktop() { store.watchDesktop.toggle() }
+    @objc private func toggleAgents() { store.watchAgents.toggle() }
+    @objc private func allowAgents() { AgentWindowWatcher.requestAccess() }
     @objc private func openSetup() { SetupWindow.shared?.show() }
     @objc private func checkForUpdates() { Updates.shared?.checkForUpdates() }
     @objc private func quit() { NSApp.terminate(nil) }

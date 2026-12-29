@@ -130,9 +130,13 @@ struct WidgetMenu: View {
             Button { store.clearDone() } label: { Label("Clear Finished Sessions", systemImage: "checkmark.circle") }
             Button { RemoveAllSessions.confirm(store) } label: { Label("Remove All Sessions…", systemImage: "trash") }
                 .disabled(store.sessions.isEmpty)
-            Toggle(isOn: $store.watchDesktop) { Label("Watch Claude Desktop Chats (Beta)", systemImage: "macwindow") }
+            Toggle(isOn: $store.watchDesktop) { Label("Watch Claude Chats (Beta)", systemImage: "macwindow") }
+            Toggle(isOn: $store.watchAgents) { Label("Watch Grok Bot & Muse (Beta)", systemImage: "macwindow.on.rectangle") }
+            if store.agentAccessMissing {
+                Button("Allow Accessibility for Grok Bot & Muse…") { AgentWindowWatcher.requestAccess() }
+            }
             if store.watchDesktop {
-                Button("Save Claude App Debug Snapshot") { store.saveDesktopDebugSnapshot() }
+                Button("Save Claude Debug Snapshot") { store.saveDesktopDebugSnapshot() }
             }
         }
         Divider()

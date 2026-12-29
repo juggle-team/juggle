@@ -34,6 +34,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuBar = MenuBarItem(store: store, panel: panel)
         Updates.start()
         SetupWindow.start(store: store, panel: panel)
+        if !Config.isolated, CommandLine.arguments.contains("--enable-agent-windows") {
+            if store.watchAgents {
+                AgentWindowWatcher.requestAccess()
+            } else {
+                store.watchAgents = true
+            }
+        }
 
         // From anywhere: Control+Option+J opens the list with the keyboard on it (and closes it again);
         // Control+Option+N goes to the next session that needs you. (Not in the tests' throwaway home:
@@ -78,6 +85,10 @@ enum Config {
     /// Running in a throwaway home folder (`JUGGLE_HOME`: the end-to-end tests and CI), beside the user's own
     /// Juggle: it registers no shortcuts, opens no window by itself and saves nothing to the user's settings.
     static let isolated = !(env["JUGGLE_HOME"] ?? "").isEmpty
+
+    /// The local demo accepts events only for the chat that launched it.
+    static let trialChat: String? = isolated ? env["JUGGLE_TRIAL_CHAT"] : nil
+    static let agentsOnly = isolated && env["JUGGLE_AGENTS_ONLY"] == "1"
 
     /// "Show Sessions" as an isolated run starts with it, in place of the user's setting: `JUGGLE_REACH=week`
     /// (a `SessionReach` name), or `JUGGLE_ONLY_WORKING=1` for "In Use".

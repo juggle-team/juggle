@@ -75,6 +75,7 @@ struct StatusDot: View {
     var lifted = false
     /// A ChatGPT or Codex session: while it works it shows OpenAI's knot, not Claude's spark.
     var openAI = false
+    var agent = false
     @State private var animate = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.rowsFolded) private var folded
@@ -83,6 +84,16 @@ struct StatusDot: View {
         let scale = size / 32
         ZStack {
             switch status {
+            case .ready, .unknown:
+                Image(systemName: status == .ready ? "bubble.left" : "minus.circle")
+                    .font(.system(size: 19 * scale))
+                    .foregroundColor(.white.opacity(0.5))
+            case .thinking where agent:
+                Bead(top: .cyan.opacity(0.22 + lift), bottom: .cyan.opacity(0.07 + lift),
+                     rimTop: .cyan.opacity(0.6), rimBottom: .cyan.opacity(0.1))
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16 * scale, weight: .bold))
+                    .foregroundColor(.cyan)
             case .thinking where openAI:
                 Bead(top: .white.opacity(0.20 + lift), bottom: .white.opacity(0.08 + lift),
                      rimTop: .white.opacity(0.40), rimBottom: .white.opacity(0.03))

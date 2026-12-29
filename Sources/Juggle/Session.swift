@@ -1,13 +1,15 @@
 import Foundation
 
 enum SessionStatus: String, Codable {
-    case thinking, waiting, done
+    case thinking, waiting, done, ready, unknown
 
     var label: String {
         switch self {
         case .thinking: return "Working"
         case .waiting: return "Needs you"
         case .done: return "Done"
+        case .ready: return "Ready"
+        case .unknown: return "Status unavailable"
         }
     }
 
@@ -17,6 +19,7 @@ enum SessionStatus: String, Codable {
         case .waiting: return 0
         case .thinking: return 1
         case .done: return 2
+        case .ready, .unknown: return 3
         }
     }
 }
@@ -28,7 +31,7 @@ enum SessionKind: Int {
     var label: String {
         switch self {
         case .code: return "CLI"
-        case .desktop: return "Desktop app"
+        case .desktop: return "Claude"
         case .web: return "Web"
         }
     }
@@ -87,7 +90,7 @@ struct Session: Identifiable, Equatable, Codable {
         switch status {
         case .waiting: return live.isAsk ? live : nil
         case .thinking: return live.isAsk ? nil : live
-        case .done: return nil
+        case .done, .ready, .unknown: return nil
         }
     }
 
@@ -137,7 +140,7 @@ struct Session: Identifiable, Equatable, Codable {
     /// A chat of the ChatGPT app, or a Codex session.
     var isOpenAI: Bool { id.hasPrefix(ChatGPTWatcher.idPrefix) }
     /// Apps other than Claude that are listed too.
-    static let otherApps: Set<String> = ["ChatGPT", "Codex"]
+    static let otherApps: Set<String> = ["ChatGPT", "Codex", "Cursor", "Grok Bot", "Muse"]
 
     /// Where it runs, as the list names it: "CLI" for a terminal, else the name of the app it runs in.
     var groupName: String {
@@ -158,6 +161,7 @@ struct Session: Identifiable, Equatable, Codable {
 
     /// Where the session runs, from the app that launched the hook.
     var sourceLabel: String {
+        if kind == .desktop { return kind.label }
         if !sourceOverride.isEmpty { return sourceOverride }
         let b = appBundle.lowercased()
         if b.contains("todesktop") || b.contains("cursor") { return "Cursor" }
@@ -166,7 +170,6 @@ struct Session: Identifiable, Equatable, Codable {
         if b.contains("warp") { return "Warp" }
         if b.contains("ghostty") { return "Ghostty" }
         if b.contains("com.apple.terminal") { return "Terminal" }
-        if b.contains("anthropic") { return "Claude app" }
         if termProgram == "vscode" || entrypoint.lowercased().contains("vscode") { return "Cursor" }
         return "Claude Code"
     }
@@ -175,6 +178,7 @@ struct Session: Identifiable, Equatable, Codable {
 
     /// A session in the editor's Claude chat panel (not the CLI in its terminal): it has a tab we can open by id.
     var isEditorTab: Bool {
+        if agentApp != nil { return false }
         guard isEditor else { return false }
         if entrypoint.lowercased().contains("vscode") { return true }
         return entrypoint.isEmpty && termProgram.isEmpty

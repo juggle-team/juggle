@@ -948,9 +948,16 @@ final class PanelController: ObservableObject {
     private static let toastTime: TimeInterval = 5
 
     private func showToast(_ session: Session, _ text: String) {
-        // Only news: what Juggle learns while it is starting up is the state of things, not an event.
-        guard Date().timeIntervalSince(startedAt) > 5 else { return }
-        guard !expanded, !dragging, widgetShown, currentScreen != nil else { return }
+        // A desktop agent completion already requires an observed working turn,
+        // even when it finishes in the first five seconds or the list is open.
+        if session.isWindowCompletion {
+            guard widgetShown, !dragging, currentScreen != nil else {
+                AgentNotifications.shared.deliver(session, store: store)
+                return
+            }
+        } else {
+            guard Date().timeIntervalSince(startedAt) > 5, !expanded, !dragging, widgetShown, currentScreen != nil else { return }
+        }
         toastGeneration += 1
         let item = ToastItem(session: session, text: text)
         // News about a session replaces what was showing about it.
@@ -1050,8 +1057,9 @@ final class PanelController: ObservableObject {
             }
             if toast.slots != slots { toast.slots = slots }
             if toast.onRight == alignRight { toast.onRight = !alignRight }
+            let anchor = self.expanded ? listRect : circleRect
             let beside = NSRect(
-                x: alignRight ? circleRect.minX - Metrics.gap - Metrics.toastWidth : circleRect.maxX + Metrics.gap,
+                x: alignRight ? anchor.minX - Metrics.gap - Metrics.toastWidth : anchor.maxX + Metrics.gap,
                 y: circleRect.minY, width: Metrics.toastWidth, height: circleRect.height
             )
             let frame = beside.insetBy(dx: -Metrics.toastRoom, dy: -Metrics.toastRoom)
@@ -1060,7 +1068,10 @@ final class PanelController: ObservableObject {
         }
         let above = circleRect.maxY + Metrics.gap + tallest <= visible.maxY - Metrics.edge
         if toast.above != above { toast.above = above }
-        let x = circleRect.midX > visible.midX ? circleRect.maxX - Metrics.toastWidth : circleRect.minX
+        let anchor = self.expanded ? listRect.union(circleRect) : circleRect
+        let x = self.expanded
+            ? (anchor.midX > visible.midX ? anchor.minX - Metrics.gap - Metrics.toastWidth : anchor.maxX + Metrics.gap)
+            : (circleRect.midX > visible.midX ? circleRect.maxX - Metrics.toastWidth : circleRect.minX)
         let stack = NSRect(
             x: min(max(x, visible.minX + Metrics.edge), visible.maxX - Metrics.edge - Metrics.toastWidth),
             y: above ? circleRect.maxY + Metrics.gap : circleRect.minY - Metrics.gap - height,

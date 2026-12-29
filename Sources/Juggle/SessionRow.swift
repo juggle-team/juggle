@@ -68,8 +68,7 @@ struct SessionRow: View, Equatable {
         let cover: CGFloat = showButtons ? Self.buttons - restMark : returnMark ? max(Self.returnGlyph - restMark, 0) : 0
         Button(action: action) {
             HStack(spacing: Metrics.symbolGap) {
-                StatusDot(status: session.status, size: Metrics.symbol, unseen: session.unseen, failed: session.failed,
-                          lifted: (hovering || selected) && !compact, openAI: session.isOpenAI)
+                SessionIcon(session: session, lifted: (hovering || selected) && !compact)
                     .id(session.status) // restart the animation when the status changes
                     // A new state comes in over the old one instead of replacing it in one frame.
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
@@ -251,7 +250,7 @@ struct SessionText: View {
             switch session.status {
             case .thinking: return Text(label).foregroundColor(Ink.working.colour).fontWeight(.medium)
             case .waiting: return Text(label).foregroundColor(Ink.ask.colour).fontWeight(.semibold)
-            case .done: return Text(label).foregroundColor(Theme.chipText).fontWeight(.medium)
+            case .done, .ready, .unknown: return Text(label).foregroundColor(Theme.chipText).fontWeight(.medium)
             }
         }()
         return (word.map { $0 + Text(" · ").foregroundColor(grey) + rest } ?? rest)

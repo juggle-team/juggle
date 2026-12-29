@@ -183,8 +183,7 @@ struct ToastCard: View {
     var body: some View {
         let session = item.session
         HStack(spacing: Metrics.symbolGap) {
-            StatusDot(status: session.status, size: Metrics.symbol, unseen: true, failed: session.failed,
-                      openAI: session.isOpenAI)
+            SessionIcon(session: session, lifted: true)
                 .id(session.status)
             SessionText(session: session, extra: item.text, origin: session.originLabel, width: Metrics.toastText)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -316,14 +315,14 @@ struct WaitingCard: View {
     }
 }
 
-/// Shown while "Watch Claude desktop chats" is on but macOS hasn't allowed Accessibility yet.
+/// Shown while "Watch Claude Chats" is on but macOS hasn't allowed Accessibility yet.
 struct PermissionCard: View {
     /// Only the icon will show (side strip, closed): no plate behind it.
     var bare = false
     var symbol = "hand.raised"
     /// The symbol's colour: violet when it asks something of you.
     var tint: Ink = .needsYou
-    var title = "Allow watching the Claude app"
+    var title = "Allow watching Claude"
     var detail = "Turn on Juggle in Accessibility"
     var button = "Open"
     let action: () -> Void

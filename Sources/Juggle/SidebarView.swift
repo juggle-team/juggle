@@ -85,7 +85,7 @@ struct SessionList: View {
                                 Image(systemName: "magnifyingglass")
                                     .font(.system(size: 18, weight: .medium))
                             }
-                            Text(store.query.isEmpty ? "No open Claude sessions" : "No results found")
+                            Text(store.query.isEmpty ? "No open sessions" : "No results found")
                                 .font(.system(size: 12))
                         }
                         .ink(.quiet)
@@ -340,11 +340,19 @@ struct GroupHeader: View {
         Button(action: action) {
             // The arrow in the icons' column, the name in line with the sessions' titles.
             HStack(spacing: Metrics.symbolGap) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 8, weight: .bold))
-                    .rotationEffect(.degrees(folded ? 0 : 90)) // (turning with the list's motion)
-                    .opacity(bare ? 0 : hovering ? 1 : 0.62)
-                    .frame(width: Metrics.symbol)
+                HStack(spacing: 3) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 8, weight: .bold))
+                        .rotationEffect(.degrees(folded ? 0 : 90))
+                        .opacity(hovering ? 1 : 0.62)
+                    if folded, let first = group.sessions.first, let icon = SessionAppIcon.image(for: first) {
+                        Image(nsImage: icon).resizable().renderingMode(.original)
+                            .frame(width: 20, height: 20)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .opacity(bare ? 0 : 1)
+                .frame(width: Metrics.symbol)
                 label
                     // The name first (the chips give way to it), but folded it leaves room for at least one.
                     .frame(maxWidth: folded ? 170 : .infinity, alignment: .leading)

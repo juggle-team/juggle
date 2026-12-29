@@ -22,6 +22,11 @@ if [ "${JUGGLE_UNIVERSAL:-}" = "1" ]; then
 else
   ARCHES=()
 fi
+# The macOS 27 command-line tools may lack SwiftUIMacros. Allow selecting
+# an installed earlier SDK without changing the machine's developer tools.
+if [ -n "${JUGGLE_SDK:-}" ]; then
+  ARCHES=(${ARCHES[@]+"${ARCHES[@]}"} --sdk "$JUGGLE_SDK" --build-system native)
+fi
 swift build -c release ${ARCHES[@]+"${ARCHES[@]}"}
 BIN="$(swift build -c release ${ARCHES[@]+"${ARCHES[@]}"} --show-bin-path)"
 

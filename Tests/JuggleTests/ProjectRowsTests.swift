@@ -13,7 +13,6 @@ final class ProjectRowsTests: XCTestCase {
         ])
         XCTAssertEqual(rows.map(\.id), ["code-chan_01Abc", "code-chan_01Def"])
         XCTAssertEqual(rows.map(\.status), [.thinking, .done])
-        XCTAssertEqual(rows.map(\.unread), [false, true])
         XCTAssertEqual(rows[0].title, "Billing")
         XCTAssertEqual(rows[0].link, "claude://claude.ai/epitaxy/project/chan_01Abc")
     }
@@ -36,10 +35,6 @@ final class ProjectRowsTests: XCTestCase {
         for heading in ["Working · 0", "Working on the form", "Waiting on you · 1", "Idle · 2", "Resolved · 38", ""] {
             XCTAssertFalse(ProjectRow.countsThreadsAtWork(heading), heading)
         }
-    }
-
-    func testATitleIsNotAnUnreadMark() {
-        XCTAssertEqual(ProjectRow.rows(from: [ProjectLink(url: project, label: "Unread mail", title: "Unread mail")]).map(\.unread), [false])
     }
 
     /// A click on a thread's row reads both from the row's own link.

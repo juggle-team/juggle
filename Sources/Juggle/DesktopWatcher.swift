@@ -55,8 +55,6 @@ final class DesktopWatcher {
     /// Projects and threads each copy's windows told of (see `ProjectRow`), and those the last reading missed.
     private var projectsTold: [pid_t: Set<String>] = [:]
     private var projectsMissed: Set<String> = []
-    /// Whether the app last said that a listed project or thread has something unread.
-    private var unreadTold: [String: Bool] = [:]
     /// Counts the clicks that open something: a newer one ends the wait of the one before.
     private var opening = 0
     private var enabled = false
@@ -655,7 +653,6 @@ final class DesktopWatcher {
             let id = "desktop-\(row.id)"
             told.insert(id)
             if row.status == .thinking { working = true }
-            followUnread(row, seen: front && row.id == (openThread ?? open))
             if row.id == open { continue }
             guard row.status != .done || store?.sessions.contains(where: { $0.id == id }) == true else {
                 lastKeys[row.id] = nil // (at work again, it is news: its row may have been removed while it worked)
@@ -670,22 +667,6 @@ final class DesktopWatcher {
                                  dataDir: attached[r.pid]?.dataDir ?? "", account: accountOfCopy[r.pid], seen: seen)
         }
         return (told, working)
-    }
-
-    /// The app's own unread mark on a listed project or thread, as it comes and goes: new, it marks the row; gone,
-    /// you read it there. (A thread can finish with no window telling of it: the project's mark in the sidebar is
-    /// then all there is to see. One you went to from Juggle stays seen while the app still has its old mark.)
-    private func followUnread(_ row: ProjectRow, seen: Bool) {
-        let id = "desktop-\(row.id)"
-        guard store?.sessions.contains(where: { $0.id == id }) == true else { unreadTold[id] = nil; return }
-        let told = unreadTold[id]
-        guard told != row.unread else { return }
-        unreadTold[id] = row.unread
-        if row.unread, !seen {
-            store?.markUnseen(id, news: told == false)
-        } else if told == true {
-            store?.markSeen(id)
-        }
     }
 
     /// A project or thread that was at work and that two readings in a row say nothing of (its project's page was

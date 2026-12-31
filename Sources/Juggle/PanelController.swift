@@ -93,6 +93,12 @@ struct ToastItem: Identifiable, Equatable {
         let waiting = Set(sessions.filter { $0.status == .waiting }.map(\.id))
         return items.filter { $0.session.status == .waiting && !waiting.contains($0.session.id) }.map(\.id)
     }
+
+    /// The notices about sessions that left the list because they were archived (one can finish and be archived
+    /// in the same moment): there is nothing left to go to.
+    static func archived(_ items: [ToastItem], in sessions: [Session], isArchived: (Session) -> Bool) -> [UUID] {
+        items.filter { item in isArchived(item.session) && !sessions.contains { $0.id == item.session.id } }.map(\.id)
+    }
 }
 
 /// The pop-ups next to the closed widget, newest first.
@@ -478,6 +484,7 @@ final class PanelController: ObservableObject {
 
     private func storeChanged() {
         ToastItem.answered(toast.items, in: store.sessions).forEach(dismissToast)
+        ToastItem.archived(toast.items, in: store.sessions, isArchived: store.isArchived).forEach(dismissToast)
         layout()
         keysFollowList()
         // The search was just cleared with the mouse already away: close as if it had left now.

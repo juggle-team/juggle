@@ -317,12 +317,14 @@ extension SessionStore {
         if rowsOnly { return }
 
         // A cloud session claude.ai no longer lists, however old, was deleted or archived: it leaves, pin
-        // and all, unless a window of the desktop app shows it this moment. (Only from a whole list: one
-        // page of it may leave some out. One that only got old leaves the way the others do, keeping its pin.)
+        // and all, its Chrome tab open or not, unless a window of the desktop app shows it this moment (that
+        // says itself whether it is archived). (Only from a whole list: one page of it may leave some out. One
+        // that only got old leaves the way the others do, keeping its pin.)
         if !account.isEmpty, p.complete == true, let all = p.allIds {
-            let ids = Set(all.map { "desktop-code-\($0)" })
+            let ids = Set(all)
             let gone = Set(sessions.lazy.filter { s in
-                s.id.hasPrefix("desktop-code-session_") && !ids.contains(s.id) && !self.desktopShown.contains(s.id)
+                (s.id.hasPrefix("desktop-code-session_") || s.id.hasPrefix("web-session_"))
+                    && !ids.contains(Self.pinKey(s.id)) && !self.desktopShown.contains(s.id)
                     && (s.account == account || s.account.hasPrefix(account + " · "))
             }.map(\.id))
             if !gone.isEmpty {

@@ -315,6 +315,26 @@ def test_a_code_session_claude_ai_says_is_working_is_listed_at_once(j):
     j.wait_for("listed while it works", lambda r: r.get("web-session_e2e0001", {}).get("status") == "thinking")
 
 
+def test_a_code_session_archived_on_claude_ai_leaves_though_its_tab_is_open(j):
+    """claude.ai's list of Code sessions has no archived ones: missing from a whole list, a session leaves."""
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+    def code(*ids, complete=True):
+        return {"hook_event_name": "ExternalCode", "source": "Chrome", "account": "you@work.com", "extension_version": "e2e",
+                "sessions": [{"id": i, "title": f"E2E {i}", "status": "completed", "updated_at": stamp} for i in ids],
+                "all_ids": list(ids), "complete": complete}
+    j.post({"hook_event_name": "ExternalOpen", "chats": [], "code": ["session_e2e0002", "session_e2e0003"],
+            "extension_version": "e2e"})
+    j.post(code("session_e2e0002", "session_e2e0003"))
+    j.wait_for("both are listed", lambda r: {"web-session_e2e0002", "web-session_e2e0003"} <= set(r))
+    j.post(code("session_e2e0003", complete=False))
+    time.sleep(1.5)
+    assert "web-session_e2e0002" in j.rows(), "a list that may leave some out took a session away"
+    j.post(code("session_e2e0003"))
+    j.wait_for("the archived one leaves, the other stays",
+               lambda r: "web-session_e2e0002" not in r and "web-session_e2e0003" in r)
+
+
 def main():
     if not os.access(BINARY, os.X_OK):
         raise SystemExit(f"No Juggle binary at {BINARY}: run `swift build -c release` first")

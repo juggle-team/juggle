@@ -142,6 +142,10 @@ final class SessionStore: ObservableObject {
     /// Chat rows whose tab closed lately, as they were: a tab showing the chat again brings it back as it was.
     private var closedChats: [String: Session] = [:]
     var desktopShown = Set<String>()
+    /// Sessions archived where they live, by `pinKey` (see `SessionStore+Archived.swift`): those the desktop app's
+    /// records on disk say are, as of the last look, and the cloud ones a window of it said are, and when.
+    var archivedOnDisk = Set<String>()
+    var archivedInWindow: [String: Date] = [:]
     /// The Code sessions each running copy of the desktop app lists, by data folder (see `desktopLists`).
     private var desktopCodeLists: [String: [String]] = [:]
     /// Sessions pinned when Juggle last quit and not open again yet: one that opens comes back pinned.
@@ -224,9 +228,11 @@ final class SessionStore: ObservableObject {
         }
         exitWatch?.tolerance = 3
         // Sessions already on this Mac are listed right away, then the list is refreshed every minute.
-        history.onResult = { [weak self] found, book in
+        history.onResult = { [weak self] found, book, archived in
             guard let self else { return }
             self.accounts = book
+            self.archivedOnDisk = archived
+            self.dropArchived()
             self.watchProfileFolders()
             self.merge(found, atLaunch: !self.scannedOnce)
             self.scannedOnce = true
@@ -365,6 +371,10 @@ final class SessionStore: ObservableObject {
             if let at = dismissed[f.id] {
                 if f.lastActivity <= at { continue }
                 dismissed[f.id] = nil // active again since it was removed
+            }
+            if let at = archivedInWindow[Self.pinKey(f.id)] {
+                if Self.staysArchived(at, activity: f.lastActivity) { continue }
+                archivedInWindow[Self.pinKey(f.id)] = nil // unarchived elsewhere, and active again
             }
             if let i = list.firstIndex(where: { $0.id == f.id }) {
                 var s = list[i]
@@ -546,6 +556,7 @@ final class SessionStore: ObservableObject {
     func ended(_ id: String, at now: Date) {
         guard let i = sessions.firstIndex(where: { $0.id == id }) else { return }
         let s = sessions[i]
+        if isArchived(s) { return close(id, at: now) } // (archiving a session in the app ends its process)
         guard desktopShown.contains(s.id) || (!s.desktopKey.isEmpty && desktopShown.contains(s.desktopKey))
                 || inRunningCopy(s, runningDesktopFolders()) else {
             return close(id, at: now)
@@ -734,6 +745,7 @@ final class SessionStore: ObservableObject {
     /// `seen`: that window is in front, so the user is looking at the session.
     func applyExternal(id: String, status: SessionStatus, title: String, url: String, source: String,
                        dataDir: String = "", account: String? = nil, seen: Bool = false) {
+        archivedInWindow[Self.pinKey(id)] = nil // (a window that shows it as archived says so: `windowShowsArchived`)
         // A Code session in the desktop app is usually listed already, from its hooks or from the app's own
         // records on disk. Then the window only adds what it knows (how to bring it forward), not a second row.
         let prefix = "desktop-code-"

@@ -38,8 +38,9 @@ struct AccountBook {
 /// Titles are the ones Claude wrote there. Nothing is changed in these files, and whole transcripts are never read:
 /// only the first and last part of each, and only when the file changed.
 final class HistoryScanner {
-    /// Called on the main thread after every scan.
-    var onResult: (([ScannedSession], AccountBook) -> Void)?
+    /// Called on the main thread after every scan: the sessions found, the accounts, and the sessions the desktop
+    /// app's records say are archived (see `archivedIDs`).
+    var onResult: (([ScannedSession], AccountBook, Set<String>) -> Void)?
 
     private let queue = DispatchQueue(label: "Juggle.History", qos: .utility)
     /// How far back a look reaches: sessions active longer ago are left out (`SessionStore.reach`). Main thread.
@@ -85,11 +86,11 @@ final class HistoryScanner {
         let maxAge = maxAge // (read here, on the main thread)
         queue.async { [weak self] in
             guard let self else { return }
-            let (found, book) = self.collect(maxAge: maxAge)
+            let (found, book, archived) = self.collect(maxAge: maxAge)
             DispatchQueue.main.async {
                 self.scanning = false
                 self.lastScanEnd = Date()
-                self.onResult?(found, book)
+                self.onResult?(found, book, archived)
                 if self.scanAgain {
                     self.scanAgain = false
                     self.rescanSoon(after: 0)
@@ -122,7 +123,15 @@ final class HistoryScanner {
         var orgID = ""
     }
 
-    private func collect(maxAge: TimeInterval) -> ([ScannedSession], AccountBook) {
+    /// The ids an archived session of the desktop app can be listed under, from the app's record of it: Claude
+    /// Code's id and the app's own. Empty when the record doesn't say it is archived.
+    static func archivedIDs(record: [String: Any], localID: String) -> Set<String> {
+        guard record["isArchived"] as? Bool == true else { return [] }
+        let cliID = record["cliSessionId"] as? String ?? ""
+        return cliID.isEmpty ? [localID] : [cliID, localID]
+    }
+
+    private func collect(maxAge: TimeInterval) -> ([ScannedSession], AccountBook, Set<String>) {
         Profiles.shared.lookAtRunningIfDue()
         let cutoff = Date().addingTimeInterval(-maxAge)
         var known: [Account] = []
@@ -207,8 +216,9 @@ final class HistoryScanner {
                             let localID = record["sessionId"] as? String ?? file.deletingPathExtension().lastPathComponent
                             let cliID = record["cliSessionId"] as? String ?? ""
                             let id = cliID.isEmpty ? localID : cliID
-                            if record["isArchived"] as? Bool == true {
-                                hidden.insert(id)
+                            let archived = Self.archivedIDs(record: record, localID: localID)
+                            if !archived.isEmpty {
+                                hidden.formUnion(archived)
                                 continue
                             }
                             var last = modified
@@ -282,7 +292,7 @@ final class HistoryScanner {
                 ?? ""
             return s
         }
-        return (found, book)
+        return (found, book, hidden)
     }
 
     private static func names(for accounts: [Account]) -> [String: String] {

@@ -359,6 +359,8 @@ final class DesktopWatcher {
         let title: String
         let stop: Bool
         let approval: Bool
+        /// It shows an archived Code session (see `isArchivedNote`).
+        let archived: Bool
         let links: [String]
         /// It is its app's focused window.
         let focused: Bool
@@ -460,6 +462,7 @@ final class DesktopWatcher {
         var webArea: AXUIElement?
         var stop = false
         var approval = false
+        var archivedNote = false, unarchive = false
         var visited = 0
         var links: [String] = []
 
@@ -474,6 +477,7 @@ final class DesktopWatcher {
                 if label.range(of: #"\b(stop|interrupt)\b"#, options: [.regularExpression, .caseInsensitive]) != nil { stop = true }
                 let range = NSRange(label.startIndex..., in: label)
                 if approvalText.firstMatch(in: label, range: range) != nil { approval = true }
+                if label == "Unarchive" { unarchive = true }
             }
             // In a Code session, the prompt box says "⌘↵ to queue" while Claude is working.
             if role == kAXTextAreaRole || role == kAXTextFieldRole,
@@ -483,9 +487,9 @@ final class DesktopWatcher {
             }
             // Claude asking you a multiple-choice question shows an "Asking a question" label.
             if role == kAXStaticTextRole || role == kAXButtonRole,
-               let text = string(el, kAXValueAttribute) ?? string(el, kAXTitleAttribute) ?? string(el, kAXDescriptionAttribute),
-               text.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare("Asking a question") == .orderedSame {
-                approval = true
+               let text = string(el, kAXValueAttribute) ?? string(el, kAXTitleAttribute) ?? string(el, kAXDescriptionAttribute) {
+                if text.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare("Asking a question") == .orderedSame { approval = true }
+                if Self.isArchivedNote(text) { archivedNote = true }
             }
             // Sidebar entries are links whose label is "<session title> <status words>", e.g. "Awaiting input".
             if role == "AXLink", let label = string(el, kAXDescriptionAttribute) ?? string(el, kAXTitleAttribute) {
@@ -498,7 +502,16 @@ final class DesktopWatcher {
         guard let web = webArea else { return nil }
         let rawTitle = string(web, kAXTitleAttribute) ?? string(window, kAXTitleAttribute) ?? ""
         return Reading(pid: pid, window: window, url: url(web), title: rawTitle, stop: stop, approval: approval,
-                       links: links, focused: focused)
+                       archived: archivedNote && unarchive, links: links, focused: focused)
+    }
+
+    /// In place of its message box, an archived Code session has a bar: "This session is archived." (or ", which
+    /// can happen automatically after…"), maybe with more after it, and an Unarchive button. A window shows an
+    /// archived session when it has both: a conversation can have the words, and a notice the button.
+    static func isArchivedNote(_ text: String) -> Bool {
+        let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return note == "This session is archived." || note.hasPrefix("This session is archived. ")
+            || note.hasPrefix("This session is archived, ")
     }
 
     /// Takes one window's reading into the list. On the main thread.
@@ -509,6 +522,12 @@ final class DesktopWatcher {
         let pid = r.pid
         var stop = r.stop, approval = r.approval
         lastSeen["desktop-\(chatID)"] = (pid, r.window)
+        if r.archived {
+            // Not listed, and nothing it did last is news. (Unarchived, it is told about afresh.)
+            lastKeys[chatID] = nil
+            store?.windowShowsArchived("desktop-\(chatID)")
+            return .done
+        }
         let title = Self.sessionTitle(r.title)
 
         // The sidebar shows each Code session's state next to its name; use the open session's entry.

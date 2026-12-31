@@ -55,6 +55,8 @@ final class DesktopWatcher {
     /// Projects and threads each copy's windows told of (see `ProjectRow`), and those the last reading missed.
     private var projectsTold: [pid_t: Set<String>] = [:]
     private var projectsMissed: Set<String> = []
+    /// The names of threads the Threads panel listed, by id: a thread's own page is named by them.
+    private var threadTitles: [String: String] = [:]
     /// Counts the clicks that open something: a newer one ends the wait of the one before.
     private var opening = 0
     private var enabled = false
@@ -440,6 +442,10 @@ final class DesktopWatcher {
         let projects: [ProjectLink]
         /// The Threads panel of the project it shows counts threads at work, listed under that heading or folded.
         let threadsAtWork: Bool
+        /// What a project's Threads panel shows when a thread is open in it: whether it works, and the panel's
+        /// first words (the thread's name).
+        let panelStop: Bool
+        let panelTitle: String?
         /// How much of the page was looked at, and whether that was all of it.
         let visited: Int
         let whole: Bool
@@ -560,15 +566,26 @@ final class DesktopWatcher {
         var group = ""
         var threadsAtWork = false
         var limit = 6000
+        // In a project's page: whether what is looked at is in its Threads panel, and what that shows of an open thread.
+        var onProject = false, inPanel = false, panelStop = false
+        var panelTitle: String?
+        func works() { if inPanel { panelStop = true } else { stop = true } }
 
         func look(at el: AXUIElement) {
             visited += 1
             let role = string(el, kAXRoleAttribute)
-            if role == "AXWebArea", webArea == nil { webArea = el }
+            if role == "AXWebArea", webArea == nil {
+                webArea = el
+                onProject = url(el).flatMap(ProjectRow.project(in:)) != nil
+            }
+            if inPanel, panelTitle == nil, role == "AXHeading" || role == kAXStaticTextRole {
+                panelTitle = [kAXTitleAttribute, kAXValueAttribute].lazy
+                    .compactMap { self.string(el, $0) }.compactMap(ProjectRow.threadName(inPanel:)).first
+            }
             if role == kAXButtonRole {
                 let label = [string(el, kAXDescriptionAttribute), string(el, kAXTitleAttribute)]
                     .compactMap { $0 }.joined(separator: " ").trimmingCharacters(in: .whitespaces)
-                if label.range(of: #"\b(stop|interrupt)\b"#, options: [.regularExpression, .caseInsensitive]) != nil { stop = true }
+                if label.range(of: #"\b(stop|interrupt)\b"#, options: [.regularExpression, .caseInsensitive]) != nil { works() }
                 let range = NSRange(label.startIndex..., in: label)
                 if approvalText.firstMatch(in: label, range: range) != nil { approval = true }
                 if label == "Unarchive" { unarchive = true }
@@ -577,7 +594,7 @@ final class DesktopWatcher {
             if role == kAXTextAreaRole || role == kAXTextFieldRole,
                let placeholder = string(el, "AXPlaceholderValue"),
                placeholder.range(of: "to queue", options: .caseInsensitive) != nil {
-                stop = true
+                works()
             }
             // Claude asking you a multiple-choice question shows an "Asking a question" label.
             if role == kAXStaticTextRole || role == kAXButtonRole,
@@ -600,8 +617,11 @@ final class DesktopWatcher {
         }
         func walk(_ el: AXUIElement, depth: Int) {
             if visited >= limit || depth > 60 { return }
+            let panel = onProject && !inPanel && isThreadsPanel(el)
+            if panel { inPanel = true }
             look(at: el)
             for child in children(el) { walk(child, depth: depth + 1) }
+            if panel { inPanel = false }
         }
         /// From the end of the page, except that the Threads panel is read in its order: its headings come first.
         func walkBack(_ el: AXUIElement, depth: Int) {
@@ -623,9 +643,12 @@ final class DesktopWatcher {
 
         guard let web = webArea else { return nil }
         let rawTitle = string(web, kAXTitleAttribute) ?? string(window, kAXTitleAttribute) ?? ""
-        return Reading(pid: pid, window: window, url: url(web), title: rawTitle, stop: stop, approval: approval,
+        let address = url(web)
+        // (With no thread open that is known, what works in the panel is the project.)
+        let threadOpen = address.flatMap(ProjectRow.thread(in:)) != nil
+        return Reading(pid: pid, window: window, url: address, title: rawTitle, stop: stop || panelStop && !threadOpen, approval: approval,
                        archived: archivedNote && unarchive, links: links, projects: projects, threadsAtWork: threadsAtWork,
-                       visited: visited, whole: whole, focused: focused)
+                       panelStop: panelStop, panelTitle: panelTitle, visited: visited, whole: whole, focused: focused)
     }
 
     private func isThreadsPanel(_ el: AXUIElement) -> Bool {
@@ -649,7 +672,15 @@ final class DesktopWatcher {
         // (The project it shows is told of by its own buttons, even with the sidebar closed.)
         var told = Set([open].compactMap { $0 }.map { "desktop-\($0)" })
         var working = false
-        for row in ProjectRow.rows(from: r.projects) {
+        var rows = ProjectRow.rows(from: r.projects)
+        for row in rows where row.isThread { threadTitles[row.id] = row.title }
+        if let shown = threadShown(in: r, listed: rows) {
+            rows.append(shown)
+            // An open thread takes the place of the list: how the project's others stand is not known again until
+            // the list is back, and they stay as they were.
+            told.formUnion(store?.sessions.filter { $0.projectID == open.map { "desktop-\($0)" } }.map(\.id) ?? [])
+        }
+        for row in rows {
             let id = "desktop-\(row.id)"
             told.insert(id)
             if row.status == .thinking { working = true }
@@ -667,6 +698,13 @@ final class DesktopWatcher {
                                  dataDir: attached[r.pid]?.dataDir ?? "", account: accountOfCopy[r.pid], seen: seen)
         }
         return (told, working)
+    }
+
+    /// The thread open in a project's Threads panel, where its list was.
+    private func threadShown(in r: Reading, listed: [ProjectRow]) -> ProjectRow? {
+        guard let url = r.url, let thread = ProjectRow.thread(in: url), !listed.contains(where: \.isThread),
+              let title = threadTitles["code-\(thread)"] ?? r.panelTitle else { return nil }
+        return ProjectRow.open(url, title: title, working: r.panelStop)
     }
 
     /// A project or thread that was at work and that two readings in a row say nothing of (its project's page was
@@ -734,7 +772,7 @@ final class DesktopWatcher {
         }
         // Or when its Threads panel counts some at work that it doesn't list (that part of it is folded). Those
         // it lists have rows of their own, which the project's follows (see `ProjectList.shown`).
-        if r.threadsAtWork, !projectRows.contains(where: { $0.id.hasPrefix("code-cmsg_") && $0.status == .thinking }) { stop = true }
+        if r.threadsAtWork, !projectRows.contains(where: { $0.isThread && $0.status == .thinking }) { stop = true }
 
         // A question or approval waiting for you wins over "thinking".
         let status: SessionStatus = approval ? .waiting : (stop ? .thinking : .done)
@@ -839,8 +877,10 @@ final class DesktopWatcher {
     /// What Juggle itself makes of a window, for the snapshot.
     private func whatWasRead(_ window: AXUIElement, pid: pid_t) -> [String] {
         guard let r = read(window, pid: pid, focused: false) else { return ["Juggle read: no page"] }
-        let rows = ProjectRow.rows(from: r.projects).map { "  \($0.id) | \($0.status) | \($0.title)" }
+        let listed = ProjectRow.rows(from: r.projects)
+        let rows = (listed + [threadShown(in: r, listed: listed)].compactMap { $0 }).map { "  \($0.id) | \($0.status) | \($0.title)" }
         return ["Juggle read: \(r.visited) elements, whole page: \(r.whole), at work: \(r.stop), asks: \(r.approval), "
+            + "open thread at work: \(r.panelStop), named: \(r.panelTitle ?? "-"), "
             + "threads at work: \(r.threadsAtWork), project links: \(r.projects.count)"] + rows
     }
 

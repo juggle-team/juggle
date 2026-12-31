@@ -37,6 +37,16 @@ final class ProjectRowsTests: XCTestCase {
         }
     }
 
+    /// A thread open in the Threads panel takes the list's place: the page's address says which it is.
+    func testAnOpenThreadIsKnownByTheAddress() {
+        let row = ProjectRow.open(project + "?thread=cmsg_a", title: "Fix a", working: true)
+        XCTAssertEqual(row?.id, "code-cmsg_a")
+        XCTAssertEqual(row?.status, .thinking)
+        XCTAssertEqual(row?.isThread, true)
+        XCTAssertEqual(ProjectRow.open(project + "?thread=cmsg_a", title: "Fix a", working: false)?.status, .done)
+        XCTAssertEqual(["Threads", " ", "Fix a"].compactMap(ProjectRow.threadName(inPanel:)), ["Fix a"])
+    }
+
     /// A click on a thread's row reads both from the row's own link.
     func testAThreadsLinkTellsItsProjectAndThread() {
         let link = ProjectRow.link(project: "chan_01Abc", thread: "cmsg_a")

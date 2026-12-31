@@ -20,6 +20,20 @@ struct ProjectRow: Equatable {
     let link: String
     let status: SessionStatus
 
+    var isThread: Bool { id.hasPrefix("code-cmsg_") }
+
+    /// The thread a project's page shows (its address has it), by what its panel says.
+    static func open(_ url: String, title: String, working: Bool) -> ProjectRow? {
+        ProjectRow(link: ProjectLink(url: url, label: title, title: title, group: working ? "Working" : "Idle"))
+    }
+
+    /// The name of the thread open in the Threads panel, when these first words of the panel can be it: not the
+    /// panel's own name, nor the way back to the list.
+    static func threadName(inPanel text: String) -> String? {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty || ["threads", "back", "back to threads"].contains(name.lowercased()) ? nil : name
+    }
+
     /// The headings of the Threads panel that say how the threads under them stand.
     static func isGroup(_ heading: String) -> Bool {
         heading.range(of: #"^(Working|Running|Waiting on you|Idle|Resolved)\b"#, options: .regularExpression) != nil

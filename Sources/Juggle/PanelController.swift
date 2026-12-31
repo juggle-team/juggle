@@ -385,6 +385,15 @@ final class PanelController: ObservableObject {
     /// The window that is on screen whenever the widget is: the button, or the strip (which is the list).
     private var widgetWindow: NSWindow { style == .strip ? listPanel : panel }
 
+    /// Shows a window that comes and goes (the round button's list, the pop-ups) under or over the widget's.
+    /// While hidden, such a window can be missing from an app's full screen Space, and ordering it in does
+    /// not add it there: it counts as visible and is never drawn. Attaching it to the widget's window, which
+    /// is on every Space, does. It is let go at once: each window is still moved and hidden on its own.
+    private func showBesideWidget(_ window: NSWindow, _ place: NSWindow.OrderingMode) {
+        widgetWindow.addChildWindow(window, ordered: place)
+        widgetWindow.removeChildWindow(window)
+    }
+
     /// A click on the button. With the list kept open there is nothing to toggle.
     func toggle() {
         if !keepListOpen { setExpanded(!expanded) }
@@ -438,7 +447,7 @@ final class PanelController: ObservableObject {
         if listPanel.isKeyWindow {
             listPanel.makeFirstResponder(nil)
             listPanel.orderOut(nil) // (a window that only gives up the keyboard keeps it: it has to go and come back)
-            if style == .button { listPanel.order(.below, relativeTo: panel.windowNumber) } else { listPanel.orderFrontRegardless() }
+            if style == .button { showBesideWidget(listPanel, .below) } else { listPanel.orderFrontRegardless() }
         }
         if style == .strip { overList = NSMouseInRect(NSEvent.mouseLocation, listRect, false) }
         hoverChanged()
@@ -674,7 +683,7 @@ final class PanelController: ObservableObject {
         // 1. Build the list (still invisible) and put its window in place, under the button's.
         listMounted = true
         layout()
-        listPanel.order(.below, relativeTo: panel.windowNumber)
+        showBesideWidget(listPanel, .below)
         // 2. On the next turn, with the list built, let it spring in. Starting the animation only now
         //    keeps the building out of it, and a list that was closing turns around from where it is.
         DispatchQueue.main.async { [weak self] in
@@ -964,7 +973,7 @@ final class PanelController: ObservableObject {
         }
         stale.forEach { toastTimers.removeValue(forKey: $0)?.cancel() }
         layoutToasts(count: toast.items.count - stale.count + 1)
-        toastPanel.orderFrontRegardless()
+        showBesideWidget(toastPanel, .above)
         withAnimation(ToastStack.motion) {
             toast.items.removeAll { stale.contains($0.id) }
             toast.items.insert(item, at: 0)

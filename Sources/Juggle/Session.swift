@@ -28,7 +28,7 @@ enum SessionKind: Int {
     var label: String {
         switch self {
         case .code: return "CLI"
-        case .desktop: return "Desktop app"
+        case .desktop: return "Claude"
         case .web: return "Web"
         }
     }

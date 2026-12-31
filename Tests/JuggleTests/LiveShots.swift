@@ -45,7 +45,7 @@ final class LiveShots: XCTestCase {
             session("c", "Deploy the preview build", .done, minutes: 9, cwd: "~/code/storefront", app: iterm, account: work,
                     unseen: true, failed: true),
         ]),
-        SessionGroup(label: "Desktop app · \(home)", sessions: [
+        SessionGroup(label: "Claude · \(home)", sessions: [
             session("d", "Plan a week in Lisbon", .done, minutes: 4, source: "Claude app", account: home, unseen: true),
         ]),
         SessionGroup(label: "Web · \(home)", sessions: [

@@ -19,6 +19,8 @@ struct ProjectRow: Equatable {
     let title: String
     let link: String
     let status: SessionStatus
+    /// The app says it has something you haven't read ("Billing, Unread messages").
+    let unread: Bool
 
     /// The headings of the Threads panel that say how the threads under them stand.
     static func isGroup(_ heading: String) -> Bool {
@@ -71,6 +73,11 @@ struct ProjectRow: Equatable {
         let title = link.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return nil }
         self.title = title
+        let words = link.label.hasPrefix(title) ? link.label.dropFirst(title.count) : ""
+        func says(_ pattern: String) -> Bool {
+            words.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        unread = says(#"\bunread\b"#)
         if let thread = Self.thread(in: link.url) {
             guard Self.isGroup(link.group) else { return nil } // (a mention of it in a conversation)
             id = "code-\(thread)"
@@ -84,10 +91,6 @@ struct ProjectRow: Equatable {
             guard URLComponents(string: link.url)?.query == nil, link.label.hasPrefix(title) else { return nil }
             id = "code-\(project)"
             self.link = Self.link(project: project)
-            let words = link.label.dropFirst(title.count)
-            func says(_ pattern: String) -> Bool {
-                words.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
-            }
             status = says(#"\bawaiting\b"#) ? .waiting : says(#"\b(running|working)\b"#) ? .thinking : .done
         }
     }

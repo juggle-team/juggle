@@ -40,6 +40,16 @@ final class ProjectListTests: XCTestCase {
         XCTAssertFalse(open[0].unseen)
     }
 
+    /// The app's unread mark on a project shows on its row; one at work isn't marked (its end will be).
+    func testAnUnreadProjectIsMarkedOnceFinished() {
+        let now = Date()
+        let marked = ProjectList.unseen(Self.other.id, in: [Self.busy, Self.other], since: now)
+        XCTAssertEqual(marked.map(\.unseen), [false, true])
+        XCTAssertEqual(marked[1].since, now)
+        XCTAssertEqual(ProjectList.unseen(Self.other.id, in: [Self.other], since: nil)[0].since, Self.other.since)
+        XCTAssertEqual(ProjectList.unseen(Self.busy.id, in: [Self.busy], since: now), [Self.busy])
+    }
+
     func testWhatEachRowIs() {
         let list = [Self.project, Self.busy, Self.done, Self.other, Self.chat]
         let open: Set = [Self.project.id]

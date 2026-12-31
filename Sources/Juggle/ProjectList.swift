@@ -74,6 +74,18 @@ enum ProjectList {
         }
     }
 
+    /// The same list with this row, if finished, marked unseen, and as news of that moment when one is given.
+    static func unseen(_ id: String, in list: [Session], since: Date?) -> [Session] {
+        guard let i = list.firstIndex(where: { $0.id == id }), list[i].status == .done else { return list }
+        var list = list
+        list[i].unseen = true
+        if let since {
+            list[i].since = since
+            list[i].lastUpdate = since
+        }
+        return list
+    }
+
     static func part(of s: Session, in list: [Session], open: Set<String>) -> RowPart {
         let parents = parents(in: list)
         if let project = parents[s.id] {
@@ -103,6 +115,12 @@ extension SessionStore {
 
     func toggleProject(_ id: String) {
         if openProjects.contains(id) { openProjects.remove(id) } else { openProjects.insert(id) }
+    }
+
+    /// The desktop app has something unread in this finished project or thread. `news`: it came just now.
+    func markUnseen(_ id: String, news: Bool) {
+        let list = ProjectList.unseen(id, in: sessions, since: news ? Date() : nil)
+        if list != sessions { sessions = sorted(list) }
     }
 
     /// The user went to this session. Going to a project's main chat is seeing its threads too: it tells of them.

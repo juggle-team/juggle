@@ -50,9 +50,9 @@ struct WidgetButton: View {
                 .exclusively(before: TapGesture().onEnded { controller.toggle() })
         )
         // Shown (at launch, or again): how things stand, without replaying it. Then each change moves the balls.
-        .onAppear { motion.update(store.sessions, reduceMotion: reduceMotion) }
+        .onAppear { motion.update(store.counted, reduceMotion: reduceMotion) }
         .onDisappear { motion.reset() }
-        .onChange(of: store.sessions) { motion.update($0, reduceMotion: reduceMotion) }
+        .onChange(of: store.counted) { motion.update($0, reduceMotion: reduceMotion) }
         .contextMenu { WidgetMenu(store: store, controller: controller) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Juggle")

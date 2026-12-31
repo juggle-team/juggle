@@ -165,6 +165,42 @@ def test_cli_session_without_hooks_is_found_on_disk(j):
     j.wait_for("and leaves when its process ends", lambda r: sid not in r)
 
 
+def test_a_session_is_named_mid_turn_and_again_every_few_messages(j):
+    # A stand-in `claude` that answers with how many times it was asked.
+    command = os.path.join(j.home, ".local/bin/claude")
+    os.makedirs(os.path.dirname(command))
+    with open(command, "w") as f:
+        f.write(f'#!/bin/bash\ncat >> "{j.home}/asked"\necho x >> "{j.home}/count"\n'
+                f'echo "Name $(grep -c x "{j.home}/count")"\n')
+    os.chmod(command, 0o755)
+    sid = "e2e00000-0000-4000-8000-000000000015"
+    _, transcript = j.running_claude(sid, first_message="message 0")
+
+    def say(kind, n, content):
+        with open(transcript, "a") as f:
+            f.write(json.dumps({"type": kind, "uuid": f"{kind}-{n}", "timestamp": f"2026-01-01T00:00:0{n}Z",
+                                "message": {"role": kind, "content": content}}, separators=(",", ":")) + "\n")
+
+    def prompt(n):
+        say("user", n, f"message {n}")
+        j.post(hook("UserPromptSubmit", sid, transcript, prompt=f"message {n}"))
+
+    prompt(1)
+    say("assistant", 1, [{"type": "text", "text": "Looking at the login page."}])
+    j.wait_for("it is named while its first turn still runs",
+               lambda r: r.get(sid, {}).get("focusTitle") == "Name 1" and r[sid]["status"] == "thinking")
+    title = j.rows()[sid]["title"]
+    assert title == "message 0", f"the name Claude's own windows use is kept, not {title!r}"
+    for n in range(2, 5):
+        prompt(n)
+    time.sleep(4)
+    assert j.rows()[sid]["focusTitle"] == "Name 1", "not renamed at every message"
+    prompt(5)
+    j.wait_for("it is named again after four more", lambda r: r.get(sid, {}).get("focusTitle") == "Name 2")
+    with open(os.path.join(j.home, "asked")) as f:
+        assert "Looking at the login page." in f.read(), "the reply is part of what it is named by"
+
+
 def test_session_end_closes_it(j):
     sid = "e2e00000-0000-4000-8000-000000000003"
     _, transcript = j.running_claude(sid)

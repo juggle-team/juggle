@@ -7,11 +7,7 @@ extension SessionStore {
     /// Bring the session's window to the front, or open it again if it was closed.
     func jump(to s: Session) {
         // Going to a session is what "seeing" it means.
-        if let i = sessions.firstIndex(where: { $0.id == s.id }), sessions[i].unseen {
-            var list = sessions
-            list[i].unseen = false
-            sessions = list
-        }
+        markSeen(s.id)
         if s.id.hasPrefix(ChatGPTWatcher.idPrefix) {
             openChatGPT(s.url)
             return
@@ -20,6 +16,15 @@ extension SessionStore {
             // In the Claude desktop app: bring forward the window showing it (right copy of the app, right
             // account); if that window moved on and there's a single copy, its link reopens it.
             let key = s.desktopKey.isEmpty ? s.id : s.desktopKey
+            if let project = ProjectRow.project(in: s.url), let thread = ProjectRow.thread(in: s.url) {
+                // The app opens a thread's link on its project only: the thread is then chosen in the page.
+                let copy = desktopWatcher?.copy(showing: key)
+                if desktopWatcher?.focus(sessionID: "desktop-code-\(project)") != true {
+                    openDesktopLink(s.url, dataDir: s.dataDir, copy: copy)
+                }
+                desktopWatcher?.openThread(thread, of: project, title: s.title, copy: copy)
+                return
+            }
             if desktopWatcher?.focus(sessionID: key) == true { return }
             // The window moved on: open it again in the copy that showed it (copies can share a data folder).
             openDesktopLink(s.url, dataDir: s.dataDir, copy: desktopWatcher?.copy(showing: key))

@@ -52,6 +52,11 @@ final class DesktopWatcher {
     /// Per copy: how many of its windows had no page at the reading before.
     private var weblessBefore: [pid_t: Int] = [:]
     private var readAgain = false
+    /// Projects and threads each copy's windows told of (see `ProjectRow`), and those the last reading missed.
+    private var projectsTold: [pid_t: Set<String>] = [:]
+    private var projectsMissed: Set<String> = []
+    /// Counts the clicks that open something: a newer one ends the wait of the one before.
+    private var opening = 0
     private var enabled = false
     private var permissionWait: Timer?
 
@@ -214,6 +219,7 @@ final class DesktopWatcher {
         // That copy quit: its windows show nothing any more.
         shownBy[pid] = nil
         codeListBy[pid] = nil
+        projectsTold[pid] = nil
         reportShown()
     }
 
@@ -243,7 +249,8 @@ final class DesktopWatcher {
     /// those in the conversation; with the sidebar closed or still loading, only those.)
     static func codeList(url: String?, title: String, links: [String]) -> [String]? {
         guard let url, let path = URLComponents(string: url)?.path,
-              path.hasPrefix("/epitaxy") || path.hasPrefix("/code") else { return nil }
+              path.hasPrefix("/epitaxy") || path.hasPrefix("/code"),
+              ProjectRow.project(in: url) == nil else { return nil } // (a project's page can have the chats' sidebar)
         let shown = sessionTitle(title)
         guard !shown.isEmpty, links.contains(where: { matches($0, title: shown) }) else { return nil }
         return links
@@ -309,6 +316,73 @@ final class DesktopWatcher {
         return true
     }
 
+    /// Opens a thread in its project's page, as a click on it there does, once a window shows that page
+    /// (it can take a few seconds to load). Gives up after about ten seconds: the project stays open.
+    func openThread(_ thread: String, of project: String, title: String, copy: pid_t?) {
+        opening += 1
+        tryThread(WantedThread(id: thread, project: project, title: title, copy: copy, click: opening), tries: 0)
+    }
+
+    /// The thread a click asked for.
+    private struct WantedThread {
+        let id: String
+        let project: String
+        let title: String
+        /// The copy of the app that showed it, when known.
+        let copy: pid_t?
+        let click: Int
+    }
+
+    private func tryThread(_ wanted: WantedThread, tries: Int) {
+        guard enabled, wanted.click == opening else { return }
+        guard tries < 20 else {
+            NSLog("Juggle: the project opened, but its thread wasn't found in the page")
+            return
+        }
+        let copy = wanted.copy.flatMap { attached[$0] }
+        let apps = copy.map { [$0.element] } ?? attached.values.map(\.element)
+        reader.async { [weak self] in
+            guard let self else { return }
+            let done = apps.contains { app in
+                self.windows(of: app).contains { self.press(wanted, in: $0, tries: tries) }
+            }
+            guard !done else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                self.tryThread(wanted, tries: tries + 1)
+            }
+        }
+    }
+
+    /// True once this window shows the thread, or was told to.
+    private func press(_ wanted: WantedThread, in window: AXUIElement, tries: Int) -> Bool {
+        guard let web = findWebArea(window), let address = url(web), ProjectRow.project(in: address) == wanted.project else { return false }
+        if ProjectRow.thread(in: address) == wanted.id { return true }
+        var link: AXUIElement?
+        var card: AXUIElement?
+        var folded: [AXUIElement] = []
+        var visited = 0
+        func walk(_ el: AXUIElement, depth: Int, heading: Bool) {
+            if link != nil || visited > 6000 || depth > 60 { return }
+            visited += 1
+            let role = string(el, kAXRoleAttribute)
+            if role == "AXLink", let to = url(el), ProjectRow.thread(in: to) == wanted.id { link = el; return }
+            if role == kAXButtonRole, let label = string(el, kAXTitleAttribute) {
+                if heading, ProjectRow.isGroup(label), value(el, kAXExpandedAttribute) as? Bool == false { folded.append(el) }
+                // In the project's chat, a thread's card begins with its title.
+                if !wanted.title.isEmpty, label.hasPrefix(wanted.title + " ") { card = el }
+            }
+            for child in children(el) { walk(child, depth: depth + 1, heading: heading || role == "AXHeading") }
+        }
+        walk(web, depth: 0, heading: false)
+        // The list may still be loading: its other places are tried only after a moment.
+        if let target = link ?? (tries >= 4 ? card : nil) {
+            return AXUIElementPerformAction(target, kAXPressAction as CFString) == .success
+        }
+        // The thread can be in a part of the list that is folded ("Resolved").
+        if tries == 6 { for part in folded { AXUIElementPerformAction(part, kAXPressAction as CFString) } }
+        return false
+    }
+
     private func findWebArea(_ root: AXUIElement) -> AXUIElement? {
         var queue = [root]
         var visited = 0
@@ -362,6 +436,13 @@ final class DesktopWatcher {
         /// It shows an archived Code session (see `isArchivedNote`).
         let archived: Bool
         let links: [String]
+        /// Those to projects and their threads.
+        let projects: [ProjectLink]
+        /// The Threads panel of the project it shows counts threads at work, listed under that heading or folded.
+        let threadsAtWork: Bool
+        /// How much of the page was looked at, and whether that was all of it.
+        let visited: Int
+        let whole: Bool
         /// It is its app's focused window.
         let focused: Bool
     }
@@ -421,6 +502,13 @@ final class DesktopWatcher {
             shownBy[pid] = now
         }
         var anyThinking = false
+        var projectsFound: [pid_t: Set<String>] = [:]
+        for r in readings where attached[r.pid] != nil {
+            let (told, working) = applyProjects(r)
+            projectsFound[r.pid, default: []].formUnion(told)
+            if working { anyThinking = true }
+        }
+        if dropMissedProjects(found: projectsFound, windowCounts: windowCounts) { anyThinking = true }
         // (A copy of the app that went away while it was being read has nothing to say any more.)
         for r in readings where attached[r.pid] != nil {
             if apply(r) == .thinking { anyThinking = true }
@@ -439,22 +527,25 @@ final class DesktopWatcher {
         if lookAgain {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.scheduleScan() }
         }
-        // While any window is thinking, look again every 2 seconds so the end of the answer is noticed.
-        if anyThinking {
-            if followUp == nil {
-                let timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.scheduleScan() }
-                timer.tolerance = 0.4
-                followUp = timer
-            }
-        } else {
-            followUp?.invalidate()
-            followUp = nil
-        }
+        // While any window is thinking, look again every 2 seconds so the end of the answer is noticed. While one
+        // tells of projects, every 10: their threads start by themselves, and the app doesn't always say so.
+        keepLooking(every: anyThinking ? 2 : readings.contains { !$0.projects.isEmpty } ? 10 : nil)
         if readAgain {
             readAgain = false
             scheduleScan()
         }
         reportShown()
+    }
+
+    /// Reads the windows again every so often, or no more.
+    private func keepLooking(every seconds: TimeInterval?) {
+        guard followUp?.timeInterval != seconds else { return }
+        followUp?.invalidate()
+        followUp = seconds.map { seconds in
+            let timer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: true) { [weak self] _ in self?.scheduleScan() }
+            timer.tolerance = seconds / 5
+            return timer
+        }
     }
 
     /// Walks one window. Runs on `reader`: it touches nothing of the watcher's own state.
@@ -465,9 +556,12 @@ final class DesktopWatcher {
         var archivedNote = false, unarchive = false
         var visited = 0
         var links: [String] = []
+        var projects: [ProjectLink] = []
+        var group = ""
+        var threadsAtWork = false
+        var limit = 6000
 
-        func walk(_ el: AXUIElement, depth: Int) {
-            if visited > 6000 || depth > 60 { return }
+        func look(at el: AXUIElement) {
             visited += 1
             let role = string(el, kAXRoleAttribute)
             if role == "AXWebArea", webArea == nil { webArea = el }
@@ -494,15 +588,108 @@ final class DesktopWatcher {
             // Sidebar entries are links whose label is "<session title> <status words>", e.g. "Awaiting input".
             if role == "AXLink", let label = string(el, kAXDescriptionAttribute) ?? string(el, kAXTitleAttribute) {
                 links.append(label)
+                if let address = url(el), ProjectRow.project(in: address) != nil {
+                    projects.append(ProjectLink(url: address, label: label, title: firstText(in: el) ?? "", group: group))
+                }
             }
+            // The Threads panel lists a project's threads under how they stand.
+            if role == "AXHeading" {
+                group = string(el, kAXTitleAttribute).flatMap { ProjectRow.isGroup($0) ? $0 : nil } ?? ""
+                if ProjectRow.countsThreadsAtWork(group) { threadsAtWork = true }
+            }
+        }
+        func walk(_ el: AXUIElement, depth: Int) {
+            if visited >= limit || depth > 60 { return }
+            look(at: el)
             for child in children(el) { walk(child, depth: depth + 1) }
         }
+        /// From the end of the page, except that the Threads panel is read in its order: its headings come first.
+        func walkBack(_ el: AXUIElement, depth: Int) {
+            if visited >= limit || depth > 60 { return }
+            if isThreadsPanel(el) { return walk(el, depth: depth) }
+            look(at: el)
+            group = ""
+            for child in children(el).reversed() { walkBack(child, depth: depth + 1) }
+        }
         walk(window, depth: 0)
+        // A long conversation takes up the whole look, and what tells how it stands comes after it in the page:
+        // the prompt box, its Stop button and a project's Threads panel. So the page is looked at from its end too.
+        let whole = visited < limit
+        if !whole {
+            group = ""
+            limit += 3000
+            walkBack(window, depth: 0)
+        }
 
         guard let web = webArea else { return nil }
         let rawTitle = string(web, kAXTitleAttribute) ?? string(window, kAXTitleAttribute) ?? ""
         return Reading(pid: pid, window: window, url: url(web), title: rawTitle, stop: stop, approval: approval,
-                       archived: archivedNote && unarchive, links: links, focused: focused)
+                       archived: archivedNote && unarchive, links: links, projects: projects, threadsAtWork: threadsAtWork,
+                       visited: visited, whole: whole, focused: focused)
+    }
+
+    private func isThreadsPanel(_ el: AXUIElement) -> Bool {
+        string(el, kAXSubroleAttribute) == "AXTabPanel"
+            && (string(el, kAXDescriptionAttribute) ?? string(el, kAXTitleAttribute)) == "Threads"
+    }
+
+    /// The first words inside an element.
+    private func firstText(in el: AXUIElement, depth: Int = 0) -> String? {
+        if string(el, kAXRoleAttribute) == kAXStaticTextRole { return string(el, kAXValueAttribute) }
+        guard depth < 6 else { return nil }
+        return children(el).lazy.compactMap { self.firstText(in: $0, depth: depth + 1) }.first
+    }
+
+    /// Takes in the projects and threads a window tells of (the project it shows is `apply`'s). One is listed
+    /// once it works or asks; from then on its row follows it. Returns all it tells of, and whether any is at work.
+    private func applyProjects(_ r: Reading) -> (told: Set<String>, working: Bool) {
+        let open = r.url.flatMap(ProjectRow.project(in:)).map { "code-\($0)" }
+        let openThread = r.url.flatMap(ProjectRow.thread(in:)).map { "code-\($0)" }
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == r.pid && r.focused
+        // (The project it shows is told of by its own buttons, even with the sidebar closed.)
+        var told = Set([open].compactMap { $0 }.map { "desktop-\($0)" })
+        var working = false
+        for row in ProjectRow.rows(from: r.projects) {
+            let id = "desktop-\(row.id)"
+            told.insert(id)
+            if row.status == .thinking { working = true }
+            if row.id == open { continue }
+            guard row.status != .done || store?.sessions.contains(where: { $0.id == id }) == true else {
+                lastKeys[row.id] = nil // (at work again, it is news: its row may have been removed while it worked)
+                continue
+            }
+            lastSeen[id] = (r.pid, r.window)
+            let seen = front && row.id == openThread
+            let key = "\(row.status)|\(row.title)|\(seen)"
+            guard lastKeys[row.id] != key || (seen && store?.isUnseen(desktopID: id) == true) else { continue }
+            lastKeys[row.id] = key
+            store?.applyExternal(id: id, status: row.status, title: row.title, url: row.link, source: "Claude app",
+                                 dataDir: attached[r.pid]?.dataDir ?? "", account: accountOfCopy[r.pid], seen: seen)
+        }
+        return (told, working)
+    }
+
+    /// A project or thread that was at work and that two readings in a row say nothing of (its project's page was
+    /// left, or the sidebar closed): there is no telling how it goes on, so its row leaves until it is seen again.
+    /// True while one is waited for.
+    private func dropMissedProjects(found: [pid_t: Set<String>], windowCounts: [pid_t: Int]) -> Bool {
+        var missed = Set<String>()
+        for pid in windowCounts.keys where attached[pid] != nil {
+            let now = found[pid] ?? []
+            // (A finished one's row stays, told of or not.)
+            let gone = (projectsTold[pid] ?? []).subtracting(now).filter { id in
+                store?.sessions.contains { $0.id == id && $0.status != .done } == true
+            }
+            missed.formUnion(gone)
+            projectsTold[pid] = now.union(gone.subtracting(projectsMissed))
+        }
+        let leaving = missed.intersection(projectsMissed)
+        projectsMissed = missed.subtracting(leaving)
+        if !leaving.isEmpty {
+            for id in leaving { lastKeys[String(id.dropFirst("desktop-".count))] = nil }
+            store?.removeAll { leaving.contains($0.id) }
+        }
+        return !projectsMissed.isEmpty
     }
 
     /// In place of its message box, an archived Code session has a bar: "This session is archived." (or ", which
@@ -538,6 +725,16 @@ final class DesktopWatcher {
                 if rest.range(of: #"\b(Running|Working|Thinking|In progress)\b"#, options: [.regularExpression, .caseInsensitive]) != nil { stop = true }
             }
         }
+
+        // A project is at work, too, when the sidebar says so (a thread of it can be, with its chat at rest).
+        let projectRows = ProjectRow.rows(from: r.projects)
+        if let row = projectRows.first(where: { $0.id == chatID }) {
+            if row.status == .waiting { approval = true }
+            if row.status == .thinking { stop = true }
+        }
+        // Or when its Threads panel counts some at work that it doesn't list (that part of it is folded). Those
+        // it lists have rows of their own, which the project's follows (see `ProjectList.shown`).
+        if r.threadsAtWork, !projectRows.contains(where: { $0.id.hasPrefix("code-cmsg_") && $0.status == .thinking }) { stop = true }
 
         // A question or approval waiting for you wins over "thinking".
         let status: SessionStatus = approval ? .waiting : (stop ? .thinking : .done)
@@ -582,6 +779,8 @@ final class DesktopWatcher {
         if let part = path.split(separator: "/").first(where: { $0.hasPrefix("session_") }), part.allSatisfy(isID) {
             return ("code-\(part)", "claude://claude.ai\(path)")
         }
+        // A project of Claude Code: its own chat.
+        if let project = ProjectRow.project(in: url) { return ("code-\(project)", ProjectRow.link(project: project)) }
         if path.hasPrefix("/code") {
             guard let last = path.split(separator: "/").last, last != "code", last.allSatisfy(isID) else { return nil }
             return ("code-\(last)", "claude://claude.ai\(path)")
@@ -628,12 +827,21 @@ final class DesktopWatcher {
                 }
                 dump(window, 0)
                 out.append("Elements listed: \(count)")
+                out += whatWasRead(window, pid: app.processIdentifier)
             }
         } }
 
         let path = (NSHomeDirectory() as NSString).appendingPathComponent("Desktop/juggle-debug.txt")
         try? out.joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
         NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
+    }
+
+    /// What Juggle itself makes of a window, for the snapshot.
+    private func whatWasRead(_ window: AXUIElement, pid: pid_t) -> [String] {
+        guard let r = read(window, pid: pid, focused: false) else { return ["Juggle read: no page"] }
+        let rows = ProjectRow.rows(from: r.projects).map { "  \($0.id) | \($0.status) | \($0.title)" }
+        return ["Juggle read: \(r.visited) elements, whole page: \(r.whole), at work: \(r.stop), asks: \(r.approval), "
+            + "threads at work: \(r.threadsAtWork), project links: \(r.projects.count)"] + rows
     }
 
     // MARK: - Accessibility helpers

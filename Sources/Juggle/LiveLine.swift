@@ -199,7 +199,7 @@ struct LiveSecondLine: View {
 extension Session {
     /// The tooltip of a row: its title, the same line its row shows (never anything raw), and where it lives.
     func tooltip(origin: String?) -> String {
-        var lines = [title]
+        var lines = [shownTitle]
         if let live = liveLine { lines.append(live.text) }
         let place = [project, origin ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
         if !place.isEmpty { lines.append(place) }

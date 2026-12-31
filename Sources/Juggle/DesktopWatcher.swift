@@ -527,9 +527,9 @@ final class DesktopWatcher {
         if lookAgain {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.scheduleScan() }
         }
-        // While any window is thinking, look again every 2 seconds so the end of the answer is noticed. While one
-        // tells of projects, every 10: their threads start by themselves, and the app doesn't always say so.
-        keepLooking(every: anyThinking ? 2 : readings.contains { !$0.projects.isEmpty } ? 10 : nil)
+        // While any window is thinking, look again every 2 seconds so the end of the answer is noticed. While
+        // there is any window to read, every 5: the app doesn't always say that an answer or a project's thread began.
+        keepLooking(every: anyThinking ? 2 : readings.isEmpty ? nil : 5)
         if readAgain {
             readAgain = false
             scheduleScan()
